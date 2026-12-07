@@ -4,6 +4,7 @@
 
 ## 수집기 재개
 
+- 최신 조작 순서와 실물 시험 계획은 [종이 집기 수집 규칙](PAPER_PICKUP_PROTOCOL.md)을 따른다.
 - Pi에서 실행한 Windows 전용 수집기는 `school_pdf/data_collect_win.py`이고, 매핑은 `school_pdf/gamepad_map_win_0079_0006.json`이다. 실행된 명령은 `.venv/bin/python -u school_pdf/data_collect_win.py --input pc --map school_pdf/gamepad_map_win_0079_0006.json --skip-startup-home`이다. 이 파일들은 Pi 현장 버전이다. 저장소의 `data_collect.py`에는 동일한 USB 게임패드 모델의 브라우저 입력 처리와 저장 없는 연습 기능을 반영했다.
 - 게임패드를 Chrome을 띄운 PC에 꽂는다. 랜선과 같은 USB 허브를 쓸 필요는 없다. PC의 SSH 터널은 `127.0.0.1:18081`을 Pi의 `127.0.0.1:8081`로 연결한다. [PC 수집 절차](PC_LAN.md)
 - 저장소 버전으로 Pi에서 수집기를 시작할 때는 아래 명령을 쓴다. 카메라·I2C를 기존 수집기가 사용 중이면 해당 수집기를 먼저 종료한다. 이 옵션은 서버가 뜰 때의 기본자세 자동 이동을 생략한다.
@@ -34,6 +35,6 @@
 
 - 1차 CSI 실험은 시범 18개로 학습 13개, 검증 5개였다. Pi 메타데이터상 조작자 ID는 모두 `bjw`다. 10회 학습의 최고 검증 macro-F1은 0.425였고, 실물 시험에서 집기는 실패했다. [시범 동작 분석](PAPER_DEMONSTRATION_ANALYSIS.md) · [1차 학습 및 실물 시험](PAPER_CSI_TRIAL.md)
 - 검수를 거쳐 후속 CSI 실험에는 24개를 사용했다. 학습 17개, 검증 7개이며 검증 시작 위치는 앞선 실험과 같은 3·5번이다. 10회 학습의 최고 검증 macro-F1은 0.432, 항상 정지하는 기준은 0.308이었다. 동일한 검증 시범 5개에서 18개 모델은 0.425, 24개 모델은 0.433이었다. 24개 모델의 실물 집기 성공 여부는 확인하지 못했다.
-- 학습 스크립트에 `--camera-mode csi|dual`과 반복 지정할 수 있는 `--holdout-position`을 추가했다. Pi의 `training_runs/paper-dual-20261207-24/`에는 이 기록 시점에 결과 파일이 없었다.
+- 학습 스크립트에 `--camera-mode csi|dual`과 반복 지정할 수 있는 `--holdout-position`을 추가했다. 이후 24개 두 카메라 학습도 완료했다. 공통 검증 시범에서의 결과는 [모델 비교 결과](PAPER_MODEL_COMPARISON.md)에 정리했다.
 
 원본 녹화는 Pi의 `school_pdf/datasets/`에 있고, 모델과 지표는 `training_runs/paper-csi-20261207/` 및 `training_runs/paper-csi-20261207-24/`에 있다. 원본 데이터, 모델, 서버 로그는 저장소의 제외 규칙에 따라 각 장비에서 관리한다.
