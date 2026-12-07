@@ -65,6 +65,18 @@ async function send(action){try{await post(action,action==='start'?context():{})
 async function review(result){try{if(!lastStatus||!lastStatus.episode_id)throw Error('저장한 시범이 없습니다');await post('review',{episode_id:lastStatus.episode_id,result,notes:document.getElementById('review-notes').value});document.getElementById('review-info').textContent='결과 기록: '+result;}catch(e){alert(e.message||e)}}
 let pending=false;setInterval(async()=>{if(pending)return;pending=true;try{const r=await fetch('/status',{headers:{'X-Control-Key':key}});const s=await r.json();lastStatus=s;document.getElementById('summary').textContent=s.state+' · 저장 '+(s.frames||0)+'프레임 · '+(s.recording?'수집 중':s.home_verified?'기본자세 확인됨':'기본자세 확인 필요');document.getElementById('status').textContent=JSON.stringify(s,null,2);for(let i=0;i<(s.camera_count||1);i++)document.getElementById('cam'+i).src='/cam/'+i+'?t='+Date.now()}catch(e){document.getElementById('summary').textContent='연결 끊김: 다시 연결하세요.'}finally{pending=false}},500);
 let inputBusy=false, sequence=0;
+function gamepadControls(pad){
+ const knownWindowsPad=pad.mapping!=='standard'&&/Vendor:\\s*0079\\s+Product:\\s*0006\\b/i.test(pad.id);
+ if(!knownWindowsPad)return {axes:Array.from(pad.axes),buttons:pad.buttons.map(button=>button.pressed)};
+
+ // Only the left stick and buttons 0–9 drive this controller. Extra raw axes
+ // can contain out-of-range hat-switch values that the server must reject.
+ const axes=Array.from(pad.axes).slice(0,2);
+ const buttons=pad.buttons.slice(0,10).map(button=>button.pressed);
+ if(axes.length!==2||buttons.length!==10||axes.some(axis=>!Number.isFinite(axis)||Math.abs(axis)>1))
+  return null;
+ return {axes,buttons};
+}
 async function sendPad(){
  if(inputMode!=='pc'||inputBusy)return;
  inputBusy=true;
@@ -72,10 +84,11 @@ async function sendPad(){
   if(!window.isSecureContext||!navigator.getGamepads)throw Error('localhost 주소에서 Chrome/Edge로 열어주세요');
   const pads=Array.from(navigator.getGamepads()).filter(p=>p&&p.connected);
   const pad=pads[0], visible=document.visibilityState==='visible'&&document.hasFocus();
-  const reason=!pad?'gamepad_missing':document.visibilityState!=='visible'?'tab_hidden':!document.hasFocus()?'window_unfocused':'connected';
+  const controls=pad?gamepadControls(pad):null;
+  const reason=!controls?'gamepad_missing':document.visibilityState!=='visible'?'tab_hidden':!document.hasFocus()?'window_unfocused':'connected';
   const connected=reason==='connected';
-  document.getElementById('pad-info').textContent=pad?pad.id+' · 축 '+pad.axes.length+' / 버튼 '+pad.buttons.length+(visible?'':' · 창 비활성: 정지'):'게임패드를 PC에 연결하고 버튼을 눌러주세요';
-  const r=await fetch('/input',{method:'POST',headers:{'X-Control-Key':key,'Content-Type':'application/json'},signal:AbortSignal.timeout(500),body:JSON.stringify({client,sequence:++sequence,connected,reason,axes:connected?Array.from(pad.axes):[],buttons:connected?pad.buttons.map(b=>b.pressed):[]})});
+  document.getElementById('pad-info').textContent=pad?pad.id+' · 축 '+pad.axes.length+' / 버튼 '+pad.buttons.length+(!controls?' · 왼쪽 스틱 또는 필수 버튼 입력을 확인하세요':visible?'':' · 창 비활성: 정지'):'게임패드를 PC에 연결하고 버튼을 눌러주세요';
+  const r=await fetch('/input',{method:'POST',headers:{'X-Control-Key':key,'Content-Type':'application/json'},signal:AbortSignal.timeout(500),body:JSON.stringify({client,sequence:++sequence,connected,reason,axes:connected?controls.axes:[],buttons:connected?controls.buttons:[]})});
   if(!r.ok)throw Error(await r.text());
  }catch(e){document.getElementById('pad-info').textContent=String(e)}finally{inputBusy=false}
 }
