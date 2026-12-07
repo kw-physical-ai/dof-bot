@@ -1,4 +1,4 @@
-"""Train a paper-conditioned CSI policy and validate on held-out start positions."""
+"""Train a paper-conditioned policy and validate on held-out start positions."""
 import argparse
 from collections import Counter
 import json
@@ -14,7 +14,7 @@ from school_pdf.policy import Policy
 from school_pdf.train import ManifestDataset, canonical_hash, evaluate_model
 
 
-def split_by_position(manifest, seed):
+def split_by_position(manifest, seed, validation_positions=None):
     episodes = manifest['episodes']
     if any(episode['task'] != 'paper' for episode in episodes):
         raise ValueError('Use a paper-only data directory for this experiment')
@@ -24,9 +24,14 @@ def split_by_position(manifest, seed):
     counts = Counter(e['position_id'] for e in episodes)
     if len(counts) < 3:
         raise ValueError('Need at least three start positions for this experiment')
-    positions = sorted(counts)
-    random.Random(seed).shuffle(positions)
-    held_out = set(positions[:max(1, round(len(positions) * .25))])
+    if validation_positions:
+        held_out = set(validation_positions)
+        if not held_out < counts.keys():
+            raise ValueError('Validation positions must be known and leave at least one training position')
+    else:
+        positions = sorted(counts)
+        random.Random(seed).shuffle(positions)
+        held_out = set(positions[:max(1, round(len(positions) * .25))])
     by_id = {}
     for episode in episodes:
         episode['split'] = 'val' if episode['position_id'] in held_out else 'train'
@@ -43,6 +48,8 @@ def main():
     parser.add_argument('data', type=Path)
     parser.add_argument('output', type=Path)
     parser.add_argument('--epochs', type=int, default=10)
+    parser.add_argument('--camera-mode', choices=('csi', 'dual'), default='csi')
+    parser.add_argument('--holdout-position', action='append', help='Keep this start position in validation; repeat for multiple positions')
     args = parser.parse_args()
     if args.epochs < 1:
         parser.error('--epochs must be positive')
@@ -51,9 +58,9 @@ def main():
     torch.set_num_threads(3)
     args.output.mkdir(parents=True, exist_ok=False)
     print('Validating source recordings', flush=True)
-    source = export_dataset(args.data, args.output / 'source', smoke_only=True)
+    source = export_dataset(args.data, args.output / 'source', camera_mode=args.camera_mode, smoke_only=True)
     manifest = json.loads(source.read_text())
-    split_by_position(manifest, seed)
+    split_by_position(manifest, seed, args.holdout_position)
     (args.output / 'manifest.json').write_text(json.dumps(manifest, indent=2))
     print('Validation positions:', manifest['validation_positions'],
           'Episodes:', dict(Counter(e['split'] for e in manifest['episodes'])), flush=True)
@@ -64,7 +71,7 @@ def main():
     weights = np.divide(counts.sum(), np.count_nonzero(counts) * counts,
                         out=np.zeros(3), where=counts > 0)
     criterion = torch.nn.CrossEntropyLoss(weight=torch.tensor(weights, dtype=torch.float32))
-    model = Policy('csi', image_size)
+    model = Policy(args.camera_mode, image_size)
     optimizer = torch.optim.Adam(model.parameters(), lr=.001)
     history, best = [], -1.
     for epoch in range(1, args.epochs + 1):
@@ -85,7 +92,7 @@ def main():
         history.append(dict(epoch=epoch, loss=total / len(dataset), validation=metrics))
         if score > best:
             best = score
-            torch.save(dict(schema_version=2, policy=dict(camera_mode='csi', image_size=image_size),
+            torch.save(dict(schema_version=2, policy=dict(camera_mode=args.camera_mode, image_size=image_size),
                             manifest_fingerprint=canonical_hash(manifest),
                             task_config_hash=manifest['task_config_hash'], contract=manifest['contract'],
                             state_dict=model.state_dict(), task='paper', epoch=epoch,

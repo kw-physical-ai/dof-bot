@@ -46,14 +46,14 @@ PAGE = '''<!doctype html><meta charset="utf-8"><title>Dofbot 수집</title>
 <label>조작자 <input id="operator" placeholder="이름/별명"></label>
 <label>카메라 배치 <input id="camera_setup" value="fixed-v1"></label>
 <p id="layout-info">배치 설정 확인 중</p></fieldset>
-<button onclick="send('home')">기본자세 복귀 / 재시도</button><button onclick="send('start')">기본자세 확인 후 수집 시작</button><button onclick="send('stop')">정지 / 저장 종료</button>
+<button onclick="send('home')">기본자세 복귀 / 재시도</button><button onclick="send('practice')">조이스틱 연습 · 저장 안 함</button><button onclick="send('start')">기본자세 확인 후 수집 시작</button><button onclick="send('stop')">정지 / 종료</button>
 <p id="summary" role="status">연결 중</p>
 <fieldset><legend>종료한 시범의 실제 결과</legend><input id="review-notes" placeholder="놓침·오배치·특이사항">
 <button onclick="review('success')">성공: 지정 위치에 놓음</button><button onclick="review('failure')">실패</button><button onclick="review('abort')">중단</button><span id="review-info"></span></fieldset>
 <p>입력 모드는 아래 상태에 표시됩니다. PC 모드에서는 이 창을 활성화한 채 PC 게임패드로 조작합니다. 시작 후 스틱과 버튼을 한번 모두 놓으세요.</p>
 <p>왼쪽 스틱: 1·2축 / L1·L2: 3축 / R1·R2: 4축 / 버튼 2·4: 5축 / 버튼 1·3: 집게</p>
 <p><b>START(9): 정지 / SELECT(8): 기본자세 __HOME__로 이동</b></p>
-<p>실행 시 기본자세로 이동합니다. 수집 시작 전 전체 관절의 기본자세 도달 확인이 필요합니다. 초기화 실패 시 전원·배선을 확인한 뒤 복귀 / 재시도를 누르세요.</p>
+<p>수집 시작 전 전체 관절의 기본자세 도달 확인이 필요합니다. 초기화 실패 시 전원·배선을 확인한 뒤 복귀 / 재시도를 누르세요.</p>
 <p>조작 범위: 1·2·3·4·6번 0~180°, 5번 0~270°. 한 관절의 한계/응답 오류는 해당 관절만 차단합니다. 반대 방향과 다른 관절은 계속 조작할 수 있습니다. 전체 응답·입력·영상이 끊기면 수집을 정지합니다.</p>
 <p class="note">호환 영상 3 FPS · 244×244, 학습용 영상은 이동 명령 직전에 원본 비율로 별도 저장합니다. 두 카메라는 동시 노출이 아닙니다.<br>이 창에서 다른 창으로 전환하거나 입력이 0.75초 끊기면 수집과 새 이동 명령이 정지합니다. 돌아온 뒤 수집 시작을 다시 누르세요. 종료 후 실제 결과를 표시해야 학습 대상으로 검수할 수 있습니다.</p><p id="pad-info"></p><details><summary>입력·관절 상세 상태</summary><pre id="status">연결 중</pre></details>
 <script>const key='__KEY__', inputMode='__INPUT__', client=crypto.randomUUID();let taskConfig=null,lastStatus=null;
@@ -63,7 +63,7 @@ function context(){if(!taskConfig)throw Error('배치 설정을 불러오는 중
 async function post(action,data){const r=await fetch('/'+action,{method:'POST',headers:{'X-Control-Key':key,'X-Gamepad-Client':client,'Content-Type':'application/json'},body:JSON.stringify(data||{})});if(!r.ok)throw Error(await r.text());return r;}
 async function send(action){try{await post(action,action==='start'?context():{})}catch(e){alert(e.message||e)}}
 async function review(result){try{if(!lastStatus||!lastStatus.episode_id)throw Error('저장한 시범이 없습니다');await post('review',{episode_id:lastStatus.episode_id,result,notes:document.getElementById('review-notes').value});document.getElementById('review-info').textContent='결과 기록: '+result;}catch(e){alert(e.message||e)}}
-let pending=false;setInterval(async()=>{if(pending)return;pending=true;try{const r=await fetch('/status',{headers:{'X-Control-Key':key}});const s=await r.json();lastStatus=s;document.getElementById('summary').textContent=s.state+' · 저장 '+(s.frames||0)+'프레임 · '+(s.recording?'수집 중':s.home_verified?'기본자세 확인됨':'기본자세 확인 필요');document.getElementById('status').textContent=JSON.stringify(s,null,2);for(let i=0;i<(s.camera_count||1);i++)document.getElementById('cam'+i).src='/cam/'+i+'?t='+Date.now()}catch(e){document.getElementById('summary').textContent='연결 끊김: 다시 연결하세요.'}finally{pending=false}},500);
+let pending=false;setInterval(async()=>{if(pending)return;pending=true;try{const r=await fetch('/status',{headers:{'X-Control-Key':key}});const s=await r.json();lastStatus=s;document.getElementById('summary').textContent=s.practicing?s.state:s.state+' · 저장 '+(s.frames||0)+'프레임 · '+(s.recording?'수집 중':s.home_verified?'기본자세 확인됨':'기본자세 확인 필요');document.getElementById('status').textContent=JSON.stringify(s,null,2);for(let i=0;i<(s.camera_count||1);i++)document.getElementById('cam'+i).src='/cam/'+i+'?t='+Date.now()}catch(e){document.getElementById('summary').textContent='연결 끊김: 다시 연결하세요.'}finally{pending=false}},500);
 let inputBusy=false, sequence=0;
 function gamepadControls(pad){
  const knownWindowsPad=pad.mapping!=='standard'&&/Vendor:\\s*0079\\s+Product:\\s*0006\\b/i.test(pad.id);
@@ -119,8 +119,9 @@ def check_vendor_apps(proc_root=Path('/proc')):
 
 
 class Collector:
-    def __init__(self, input_mode='pi', task_config=None, context=None):
+    def __init__(self, input_mode='pi', task_config=None, context=None, startup_home=True):
         self.input_mode = input_mode
+        self.startup_home = startup_home
         self.task_config = load_task_config(task_config)
         self.session_context = context
         self.episode = None
@@ -134,9 +135,10 @@ class Collector:
         self.frames = {}
         self.camera_count = 2
         self.active = False
+        self.practicing = False
         self.command = None
         self.status = {'state': '초기화 중', 'recording': False, 'ready': False,
-                       'home': HOME, 'home_verified': False, 'limits': LIMITS,
+                       'practicing': False, 'home': HOME, 'home_verified': False, 'limits': LIMITS,
                        'manual_step': MANUAL_STEP, 'manual_move_ms': MANUAL_MOVE_MS}
         self.quit = threading.Event()
         self.key = secrets.token_urlsafe(24)
@@ -150,10 +152,11 @@ class Collector:
             self.source_ids[index] = frame_id if frame_id is not None else self.source_ids.get(index, 0)+1
 
     def finish(self, reason):
-        if self.active:
+        if self.active or self.practicing:
             self.homed = False
             self.status['home_verified'] = False
         self.active = False
+        self.practicing = False
         if getattr(self, 'times_file', None):
             self.times_file.close()
             self.times_file = None
@@ -172,10 +175,26 @@ class Collector:
                 self.episode.finish(metadata, aborted=reason.startswith(('오류', '시작 실패', '프로그램 종료')))
             else:
                 (self.path / 'meta.json').write_text(json.dumps(metadata, ensure_ascii=False, indent=2))
-        self.status.update(state=reason, recording=False, frames=self.count)
+        self.status.update(state=reason, recording=False, practicing=False, frames=self.count)
+
+    def begin_practice(self, arm, pad):
+        if self.active or self.practicing:
+            return
+        self.require_input()
+        check_vendor_apps()
+        self.angles = self.checked_angles(arm)
+        self.require_input()
+        self.episode = None
+        self.following.reset()
+        self.homed = False
+        pad.ready = pad.stopped = pad.phase_requested = False
+        self.next_move = self.next_read = 0
+        self.practicing = True
+        self.status.update(state='조이스틱 연습 중 · 저장 안 함', practicing=True,
+                           recording=False, home_verified=False)
 
     def begin(self, arm, pad):
-        if self.active:
+        if self.active or self.practicing:
             return
         if self.input_mode == 'pc' and not self.remote.is_fresh():
             raise RuntimeError('PC 게임패드를 연결하고 수집 화면을 활성화하세요')
@@ -339,15 +358,17 @@ class Collector:
                         self.connection.settimeout(1)
                         payload = json.loads(self.rfile.read(length))
                         if not isinstance(payload, dict): raise ValueError('Expected object')
-                        owner.remote.accept(payload, active=owner.active)
+                        owner.remote.accept(payload, active=owner.active or owner.practicing)
                     except PermissionError as exc:
                         self.reply(str(exc).encode(), code=409);return
                     except (ValueError, OSError) as exc:
                         self.reply(str(exc).encode(), code=400);return
                     self.reply(b'{}');return
-                if self.path == '/start' and owner.input_mode == 'pc':
+                if self.path in ['/start', '/practice'] and owner.input_mode == 'pc':
                     if self.headers.get('X-Gamepad-Client') != owner.remote.client or not owner.remote.is_fresh():
                         self.reply('이 브라우저의 게임패드 입력을 먼저 확인하세요'.encode(),code=409);return
+                if self.path in ['/start', '/practice'] and (owner.active or owner.practicing):
+                    self.reply('현재 연습 또는 수집을 먼저 정지하세요'.encode(), code=409);return
                 if self.path in ['/start','/review']:
                     try:
                         length = int(self.headers.get('Content-Length','0'))
@@ -357,12 +378,10 @@ class Collector:
                         if not isinstance(payload,dict):
                             raise ValueError('수집 정보는 JSON object여야 합니다')
                         if self.path == '/start':
-                            if owner.active:
-                                self.reply('현재 수집을 먼저 정지·저장하세요'.encode(),code=409);return
                             if payload:
                                 owner.session_context=validate_context(payload,owner.task_config)
                         else:
-                            if owner.active or owner.path is None:
+                            if owner.active or owner.practicing or owner.path is None:
                                 raise ValueError('시범을 정지·저장한 뒤 결과를 표시하세요')
                             meta=json.loads((owner.path/'meta.json').read_text())
                             if payload.get('episode_id') != meta.get('episode_id'):
@@ -381,9 +400,9 @@ class Collector:
                 if self.path == '/home' and owner.input_mode == 'pc':
                     if self.headers.get('X-Gamepad-Client') != owner.remote.client or not owner.remote.is_fresh():
                         self.reply('이 브라우저의 게임패드 입력을 먼저 확인하세요'.encode(),code=409);return
-                if self.path in ['/start','/home'] and not owner.status.get('ready'):
+                if self.path in ['/start','/home','/practice'] and not owner.status.get('ready'):
                     self.reply('카메라 준비가 완료되지 않았습니다'.encode(),code=503);return
-                if self.path not in ['/start','/stop','/home']:
+                if self.path not in ['/start','/stop','/home','/practice']:
                     self.send_error(404);return
                 with owner.lock:
                     # Stop wins until the control loop consumes it.
@@ -620,12 +639,13 @@ class Collector:
                 stream = CameraStream(0,bind='127.0.0.1',device=[str(usb[0]),'csi0'],fps=10)
                 for i,source in enumerate(stream.sources):
                     source.set_frame_sink(lambda fid,at,frame,i=i:self.frame(i,at,frame,frame_id=fid))
-                try:
-                    self.initialize_pose(arm)
-                    startup_state = '준비 완료 · 수집 시작을 누르세요'
-                except RuntimeError as exc:
-                    startup_state = '기본자세 미완료 · 복귀 / 재시도 필요: '+str(exc)
-                    print(startup_state,flush=True)
+                startup_state = '준비 완료 · 연습 또는 수집을 선택하세요'
+                if self.startup_home:
+                    try:
+                        self.initialize_pose(arm)
+                    except RuntimeError as exc:
+                        startup_state = '기본자세 미완료 · 복귀 / 재시도 필요: '+str(exc)
+                        print(startup_state,flush=True)
                 pad = gp.Pad(stop=9,step_button=None,steps=(1,),phase_button=8)
                 self.status.update(ready=True,state=startup_state,usb=str(usb[0]),camera_count=self.camera_count,input_mode=self.input_mode)
                 print('PREVIEW http://localhost:8081 · home_verified='+str(self.homed),flush=True)
@@ -636,11 +656,13 @@ class Collector:
                     with self.lock:
                         command,self.command = self.command,None
                     if pad.stopped or command == 'stop':
-                        self.finish('정지됨 · 저장 완료')
+                        self.finish('조이스틱 연습 종료 · 저장 안 함' if self.practicing else '정지됨 · 저장 완료')
                         pad.stopped = False
                         pad.ready = False
                         continue
                     try:
+                        if input_lost and self.practicing:
+                            raise RuntimeError(str(self.status.get('last_input_loss'))+' · 연습 종료')
                         if input_lost and self.active:
                             raise RuntimeError(str(self.status.get('last_input_loss'))+' · 다시 수집 시작을 누르세요')
                         if stream.error: raise RuntimeError(stream.error)
@@ -651,8 +673,9 @@ class Collector:
                             self.status['state']='기본자세 확인 완료 · 수집 시작을 누르세요'
                             pad.ready=False
                             continue
-                        if command == 'start':self.begin(arm,pad)
-                        if not self.active:
+                        if command == 'start': self.begin(arm, pad)
+                        if command == 'practice': self.begin_practice(arm, pad)
+                        if not (self.active or self.practicing):
                             pad.phase_requested = False
                             continue
                         now=time.monotonic()
@@ -675,7 +698,7 @@ class Collector:
                                 self.move(arm,pad,fd)
                                 self.next_read=time.monotonic()+1
                             self.next_move=time.monotonic()+.15
-                        if now >= self.next_frame:
+                        if self.active and now >= self.next_frame:
                             self.save(arm, idle=not pad.request())
                             self.next_frame=now+1/3
                     except Exception as exc:
@@ -697,9 +720,11 @@ if __name__ == '__main__':
     parser.add_argument('--input',choices=['pi','pc'],default='pi',help='gamepad attached to Pi or browser PC')
     parser.add_argument('--task-config', help='material/destination layout JSON')
     parser.add_argument('--context', help='episode context JSON for Pi input mode')
+    parser.add_argument('--skip-startup-home', action='store_true', help='open the camera and controls without moving the arm at startup')
     args=parser.parse_args()
     context = json.loads(Path(args.context).read_text()) if args.context else None
-    collector=Collector(input_mode=args.input,task_config=args.task_config,context=context)
+    collector=Collector(input_mode=args.input, task_config=args.task_config, context=context,
+                        startup_home=not args.skip_startup_home)
     for sig in (signal.SIGINT,signal.SIGTERM):
         signal.signal(sig,lambda *_:collector.quit.set())
     collector.run()
