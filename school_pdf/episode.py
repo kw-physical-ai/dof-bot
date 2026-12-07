@@ -135,6 +135,7 @@ class EpisodeWriter:
         step['complete'] = complete
         self.handle.write(json.dumps(step, ensure_ascii=False, allow_nan=False)+'\n')
         self.handle.flush()
+        self.meta['steps'] += 1
         if not complete:
             self.note('incomplete_command_batch')
 
