@@ -78,6 +78,16 @@ def _number(value):
     return isinstance(value, (float, int)) and not isinstance(value, bool) and math.isfinite(value)
 
 
+def action_contract(metadata):
+    profiles = sorted({(m['manual_step'], tuple(m.get('wrist_ramp', []))) for m in metadata})
+    contract = dict(classes=CLASSES, limits=LIMITS, manual_move_ms=150)
+    if len(profiles) == 1 and not profiles[0][1]:
+        contract['manual_step'] = profiles[0][0]
+    else:
+        contract['manual_profiles'] = [dict(manual_step=step, wrist_ramp=list(ramp)) for step, ramp in profiles]
+    return contract
+
+
 def _integer(value):
     return isinstance(value, int) and not isinstance(value, bool)
 
@@ -241,7 +251,12 @@ def validate_episode(path, camera_mode='csi', gates=None):
         for key in ('object_id', 'position_id', 'scene_id', 'operator', 'camera_setup', 'bin_layout'):
             if not isinstance(context.get(key), str) or not context[key].strip():
                 fail(f'missing recording context: {key}')
-        if meta.get('limits') != LIMITS or meta.get('manual_step') != 3 or meta.get('manual_move_ms') != 150:
+        base_step = meta.get('manual_step')
+        ramp = meta.get('wrist_ramp')
+        if (not _integer(base_step) or base_step not in (3, 4) or
+                (ramp is not None and (ramp != [1, 2, base_step] or not all(_integer(v) for v in ramp)))):
+            fail('unsupported manual step or wrist ramp')
+        if meta.get('limits') != LIMITS or meta.get('manual_move_ms') != 150:
             fail('unsupported action/servo contract')
         with (path / 'labels.csv').open(newline='') as stream:
             rows = list(csv.DictReader(stream))
@@ -362,9 +377,13 @@ def validate_episode(path, camera_mode='csi', gates=None):
                     last_write = we
                 target = write.get('target')
                 if kind == 'manual' and measured is not None:
-                    expected = min(LIMITS[servo-1][1], max(0, measured[servo-1]+direction*3)) if direction in (-1,1) else None
+                    allowed_steps = ramp if servo == 4 and isinstance(ramp, list) else [base_step]
+                    step_deg = write.get('step_deg') if servo == 4 and ramp is not None else write.get('step_deg', base_step)
+                    expected = None
+                    if _integer(step_deg) and step_deg in allowed_steps and direction in (-1, 1):
+                        expected = min(LIMITS[servo-1][1], max(0, measured[servo-1]+direction*step_deg))
                     if not _number(target) or target != expected or target == measured[servo-1] or write.get('duration_ms') != 150:
-                        fail(f'step {sid}: target/duration inconsistent with measured +/-3 action')
+                        fail(f'step {sid}: target/duration inconsistent with recorded action step')
             previous_end = max(observation, last_write)
             if kind in ('manual','home') and any(actions):
                 movement_started = True
@@ -529,7 +548,7 @@ def export_dataset(root, output, camera_mode='csi', seed=42, val_fraction=.2, sm
     config = reports[0]['meta']['task_config']
     manifest = dict(schema_version=2,provenance='event-aligned-reviewed-v2',camera_mode=camera_mode,smoke_only=smoke_only,seed=seed,
         task_config=config,task_config_hash=config_hash(config),
-        contract=dict(classes=CLASSES,limits=LIMITS,manual_step=3,manual_move_ms=150),
+        contract=action_contract([report['meta'] for report in reports]),
         gates={**DEFAULT_GATES,**(gates or {})},episodes=episodes,splits=splits,exclusions=exclusions)
     if any(_digest(Path(r['samples'][0]['episode'])) != r['digest'] for r in reports):
         raise ValueError('raw episode changed during export; finalize recordings and review again')

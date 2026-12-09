@@ -20,13 +20,14 @@ def canonical_hash(value):
 
 def verify_sources(manifest):
     """Revalidate raw bytes and review receipts; JSON identity alone is insufficient."""
-    from .dataset import validate_episode
+    from .dataset import validate_episode, action_contract
     if manifest.get('provenance') != 'event-aligned-reviewed-v2':
         raise ValueError('Manifest needs reviewed raw-source provenance; export it again')
     episodes = manifest.get('episodes', [])
     if not episodes or len({e['episode_id'] for e in episodes}) != len(episodes):
         raise ValueError('Manifest needs unique raw episodes')
     expected = {'train': [], 'val': []}
+    metadata = []
     for episode in episodes:
         report = validate_episode(episode['path'], manifest['camera_mode'], manifest['gates'])
         if not report['eligible'] or report['digest'] != episode['digest']:
@@ -41,6 +42,9 @@ def verify_sources(manifest):
                 or any(review.get(k) != report['context'][k] for k in ('task', 'destination'))):
             raise ValueError('Raw source success review no longer matches')
         expected[episode['split']].extend(report['samples'])
+        metadata.append(report['meta'])
+    if manifest['contract'] != action_contract(metadata):
+        raise ValueError('Manifest action contract differs from reviewed raw sources')
     for split in expected:
         if sorted(expected[split], key=lambda s: s['id']) != sorted(manifest['splits'][split], key=lambda s: s['id']):
             raise ValueError('Manifest samples differ from validated raw sources')
@@ -51,7 +55,7 @@ def read_manifest(path):
     if manifest.get('schema_version') != 2 or manifest.get('camera_mode') not in ('csi', 'dual'):
         raise ValueError('Unsupported manifest/camera schema')
     contract = manifest['contract']
-    if contract['classes'] != list(CLASSES) or contract['limits'] != [list(x) for x in LIMITS] or contract['manual_step'] != 3 or contract['manual_move_ms'] != 150:
+    if contract['classes'] != list(CLASSES) or contract['limits'] != [list(x) for x in LIMITS] or contract['manual_move_ms'] != 150:
         raise ValueError('Manifest action contract does not match policy')
     if canonical_hash(manifest['task_config']) != manifest['task_config_hash']:
         raise ValueError('Task config fingerprint mismatch')
