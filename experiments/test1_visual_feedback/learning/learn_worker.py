@@ -1,5 +1,6 @@
 """Update an offline dataset from completed, explicitly reviewed trials."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -16,6 +17,26 @@ def append_reviewed_trials(runtime, dataset, records):
         if not events or events[-1]["event"] not in ("result", "stopped"):
             continue
         group = str(log.parent.relative_to(runtime))
+        for event in events:
+            receipt = event.get("first_contact")
+            if event["event"] != "verify" or event.get("placement_confirmed") is not True or not receipt:
+                continue
+            name = receipt["frame_file"]
+            if Path(name).name != name:
+                continue
+            archive = dataset / "placements" / group
+            metadata = archive / (Path(name).stem + ".json")
+            frame_path = log.parent / name
+            if metadata.exists() or not frame_path.is_file():
+                continue
+            jpeg = frame_path.read_bytes()
+            if hashlib.sha256(jpeg).hexdigest() != receipt["frame_sha256"]:
+                continue
+            archive.mkdir(parents=True, exist_ok=True)
+            (archive / name).write_bytes(jpeg)
+            temporary = metadata.with_suffix(".tmp")
+            temporary.write_text(json.dumps(receipt, indent=2) + "\n")
+            temporary.replace(metadata)
         if events[-1]["event"] == "stopped" and not any(event["event"] == "grip" for event in events):
             phases = {"descent", "descent_midway", "preclose", "wide_close", "staged_close"}
             stop = next((event for event in reversed(events) if event.get("phase") in phases and (

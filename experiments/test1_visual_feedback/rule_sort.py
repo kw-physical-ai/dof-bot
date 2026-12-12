@@ -1,5 +1,6 @@
 """Operator-annotated Test1 sorting with fixed grasp rules and route ranking."""
 import argparse
+import hashlib
 import itertools
 import json
 import math
@@ -568,7 +569,7 @@ def same_patch(reference, current, xy):
     return float(np.median(cv2.absdiff(a, b))) <= 18
 
 
-def pad_near(image, color, expected):
+def pad_component(image, color, expected):
     # The red sheet is clipped at the image edge. Exposure can split its color mask.
     x, y = (round(v) for v in expected)
     left, top = max(0, x-62), max(0, y-62)
@@ -583,8 +584,11 @@ def pad_near(image, color, expected):
     label = labels[y-top, x-left]
     if not label or stats[label, cv2.CC_STAT_AREA] < 1200:
         raise Stop(f"{color}: the annotated pad is no longer visible")
-    center = centers[label] + [left, top]
-    return center
+    return labels == label, (left, top), centers[label] + [left, top]
+
+
+def pad_near(image, color, expected):
+    return pad_component(image, color, expected)[2]
 
 
 def verify_pad(reference, current, color, expected):
@@ -601,7 +605,50 @@ def record_release(runner, name, pose):
     runner.log("release_end", material=name, video="frames.mjpeg")
     time.sleep(1.)
     runner.stream.capture(runner.out / f"{name}_release_end.jpg")
-    return "frames.mjpeg"
+    runner.log("placement_window_end", material=name, recorded_frame=runner.stream.saved_index)
+    return runner.stream.saved_index
+
+
+def first_contact_receipt(reference, color, pad, window, decision, recording, output):
+    frame = decision.get("first_contact_frame")
+    if type(frame) is not int or not window[0] <= frame <= window[1]:
+        raise Stop("First contact requires an overhead frame from the placement window")
+    try:
+        pixel = np.asarray(decision.get("contact_pixel"), dtype=float)
+    except (TypeError, ValueError) as error:
+        raise Stop("First contact requires coordinates on the board surface") from error
+    if pixel.shape != (2,) or not np.isfinite(pixel).all():
+        raise Stop("First contact requires coordinates on the board surface")
+    mask, (left, top), _ = pad_component(reference, color, pad)
+    x, y = round(pixel[0]) - left, round(pixel[1]) - top
+    if not (0 <= x < mask.shape[1] and 0 <= y < mask.shape[0] and mask[y, x]):
+        raise Stop("First contact falls outside the visible destination sheet")
+    with (recording / "frames.jsonl").open() as index:
+        row = next((entry for entry in map(json.loads, index) if entry["frame"] == frame), None)
+    if row is None:
+        raise Stop("The recorded first-contact frame is missing")
+    with (recording / "frames.mjpeg").open("rb") as video:
+        video.seek(row["offset"])
+        jpeg = video.read(row["bytes"])
+    if len(jpeg) != row["bytes"] or cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR) is None:
+        raise Stop("The recorded first-contact frame is unreadable")
+    output.write_bytes(jpeg)
+    return {"overhead_frame": frame, "camera_t": row["t"], "contact_px": pixel.tolist(),
+            "pad_color": color, "frame_file": output.name,
+            "frame_sha256": hashlib.sha256(jpeg).hexdigest()}
+
+
+def confirm_placement(runner, material, saved, reference, pad, window, **context):
+    review = runner.visual_gate("placement", saved, material=material, video="frames.mjpeg",
+                                pad_px=pad, contact_window=list(window), **context)
+    if review["action"] != "proceed":
+        return None
+    try:
+        return first_contact_receipt(reference, COLORS[material], pad, window, review,
+                                     runner.out, runner.out / f"{material}_first_contact.jpg")
+    except Stop as error:
+        runner.log("placement_evidence_rejected", material=material, reason=str(error))
+        return None
 
 
 def release_pose(runner, material, pad, grip, opening):
@@ -645,27 +692,29 @@ def release_pose(runner, material, pad, grip, opening):
     raise Stop("Placement review limit reached")
 
 
-def resume_vinyl_release(runner, spec):
+def resume_vinyl_release(runner, spec, reference):
     pad = spec["pads"]["red"]
     measured = runner.rig.read()
     if measured[5] < GRIP["vinyl"]:
         raise Stop("The measured jaw is no longer in the reviewed vinyl carry state")
     runner.log("resume_verified_carry", material="vinyl", measured=measured)
+    start = runner.stream.index
+    runner.log("placement_window_start", material="vinyl", recorded_frame=start)
     opening = release_pose(runner, "vinyl", pad, measured[5], placement_poses("vinyl", measured[5])[-1][5])
-    video = record_release(runner, "vinyl", opening)
+    end = record_release(runner, "vinyl", opening)
     runner.home("vinyl_return")
     _, saved = runner.frame("vinyl_after")
-    review = runner.visual_gate("placement", saved, material="vinyl", video=video, pad_px=pad)
-    confirmed = review["action"] == "proceed"
-    runner.log("verify", material="vinyl", after=saved, release_video=video, placement_confirmed=confirmed)
-    if not confirmed:
+    receipt = confirm_placement(runner, "vinyl", saved, reference, pad, (start, end))
+    runner.log("verify", material="vinyl", after=saved, release_video="frames.mjpeg",
+               placement_confirmed=receipt is not None, first_contact=receipt)
+    if receipt is None:
         raise Stop("Vinyl first contact was not verified inside red")
     runner.log("result", placed=["vinyl"], count=1)
 
 
 def execute(args, runner, reference, selected, spec):
     if spec.get("resume_vinyl_release") is True:
-        return resume_vinyl_release(runner, spec)
+        return resume_vinyl_release(runner, spec, reference)
     finished = []
     for name in selected:
         if time.monotonic() >= args.deadline:
@@ -706,10 +755,10 @@ def execute(args, runner, reference, selected, spec):
             runner.goto(place, min_gap=18, tag="relocate_lower")
             point = destination["pixel"]
             opening = release_pose(runner, name, point, grip, placement_poses(name, grip)[-1][5])
-            video = record_release(runner, name, opening)
+            record_release(runner, name, opening)
             runner.home("relocate_return")
             _, saved = runner.frame(f"{name}_relocated")
-            review = runner.visual_gate("relocation", saved, material=name, video=video, destination_px=point)
+            review = runner.visual_gate("relocation", saved, material=name, video="frames.mjpeg", destination_px=point)
             confirmed = review["action"] == "proceed"
             runner.log("relocation_result", material=name, after=saved, expected_px=point, confirmed=confirmed)
             if not confirmed:
@@ -729,21 +778,22 @@ def execute(args, runner, reference, selected, spec):
         carry = [*HOME[1:5], grip]
         runner.goto([current[0], *carry], min_gap=27, tag=f"{name}_raise_for_transfer")
         runner.goto([poses[0][0], *carry], min_gap=27, tag=f"{name}_turn_above_board")
+        start = runner.stream.index
+        runner.log("placement_window_start", material=name, recorded_frame=start)
         for pose in poses[:-1]:
             runner.goto(pose, min_gap=12, tag=f"{name}_place")
         opening_pose = release_pose(runner, name, pad, grip, poses[-1][5])
-        video = record_release(runner, name, opening_pose)
+        end = record_release(runner, name, opening_pose)
         runner.home(f"{name}_return")
         after, saved = runner.frame(f"{name}_after")
         try:
             evidence = verify_transfer(before, after, pad, pixel)
         except RuntimeError as error:
             evidence = {"final_image_error": str(error)}
-        review = runner.visual_gate("placement", saved, material=name, video=video,
-                                    pad_px=pad, final_image=evidence)
-        runner.log("verify", material=name, lift=lift, after=saved, release_video=video,
-                   placement_confirmed=review["action"] == "proceed", final_image=evidence)
-        if review["action"] != "proceed":
+        receipt = confirm_placement(runner, name, saved, before, pad, (start, end), final_image=evidence)
+        runner.log("verify", material=name, lift=lift, after=saved, release_video="frames.mjpeg",
+                   placement_confirmed=receipt is not None, first_contact=receipt, final_image=evidence)
+        if receipt is None:
             raise Stop(f"{name}: contact within the destination pad was not verified")
         finished.append(name)
     runner.log("result", placed=finished, count=len(finished))

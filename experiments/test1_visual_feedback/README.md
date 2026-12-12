@@ -49,6 +49,10 @@ To test a random physical relocation, add a `relocation_seed` and the image rect
 
 The vinyl completed one physical relocation and subsequent red-pad sort, with first contact confirmed on video. Later attempts from red looked promising at the initial lift gate and failed the carry check. Preserving wrist rotation still led to a failed carry. A base-only turn exposed another case where the vinyl stayed on the board.
 
+At the placement gate, review the descent and release sequence in the reported `contact_window`. Send `action: proceed` only when the first surface contact is visible inside the correct sheet, with `first_contact_frame` as the overhead frame number and `contact_pixel` as its board-surface coordinates. The runner checks the recording and the visible sheet, then saves the exact JPEG and its digest in the verification record. Subsequent movement and final occupancy are diagnostics. Use `action: stop` when first contact is outside the sheet or cannot be determined.
+
+Run `review_frames.py RESULTS --wrist --output OUTPUT` to extract overhead frames and nearby wrist frames using the cameras' recorded monotonic timestamps. An overhead frame has no wrist entry when no recorded wrist timestamp is within 150 ms. On the archived red-pad sort, overhead frame 3996 paired with wrist frame 3772. A paper release with visible separation but an occluded contact stayed unconfirmed.
+
 ## Evaluate offline
 
 Keep field recordings under `learning/raw` and review labels in `learning/reviewed.json`. Each label contains the relative result folder, lift JPEG filename, whether the object lifted, and whether the first contact was inside the destination. Use JSON `null` for an unconfirmed placement. Run `prepare_grasp_data.py` before `train_visual_lift.py`. The latter evaluates paper lifts with entire trial groups held out. Use `--bundle` and `--dataset` when running it from a separate checkout. Supply `--fallback-camera` if older runs lack calibration and the bundle holds it at a different path.
