@@ -1,0 +1,615 @@
+"""Operator-annotated Test1 sorting with fixed grasp rules and route ranking."""
+import argparse
+import itertools
+import json
+import math
+from pathlib import Path
+import signal
+import subprocess
+import threading
+import time
+
+import cv2
+import numpy as np
+
+from paper_waypoints import HOME, placement_poses
+import test1_auto as auto
+from test1_auto import (
+    APPROACH_JAW, COLORS, GRASP_HISTORY, HOVER, NOMINAL_PLANE, REF_DEPTH,
+    Rig, Runner, STOP, Stop, finger_change_point, project,
+)
+from test1_live_sort import verify_transfer
+from test1_metric_plan import camera_point
+from test1_scene import destinations
+
+
+GRIP = {"paper": 117, "vinyl": 160, "plastic": 124}
+BOTTLE_EXTERIOR_WRIST = 65
+
+
+class FrameStream:
+    """Own the CSI camera for the trial and index every decoded frame."""
+    def __init__(self, out, reference, pickup, pad, wrist=False):
+        self.out = out
+        self.wrist = wrist
+        self.condition = threading.Condition()
+        self.latest = None
+        self.last_frame_at = 0.
+        self.index = 0
+        self.phase = "startup"
+        self.error = None
+        self.reference = cv2.cvtColor(reference, cv2.COLOR_BGR2HSV)
+        self.pickup = self.region(pickup, 19)
+        self.pad = self.region(pad, 22)
+        ref_pad = self.reference[self.pad]
+        self.pad_mask = (ref_pad[:, :, 1] > 85) & (ref_pad[:, :, 2] > 40)
+
+    @staticmethod
+    def region(point, radius):
+        x, y = (round(v) for v in point)
+        return np.s_[max(0, y-radius):min(480, y+radius+1), max(0, x-radius):min(640, x+radius+1)]
+
+    def __enter__(self):
+        self.start = time.monotonic()
+        command = ["rpicam-vid", "-n", "-t", "0", "--width", "640", "--height", "480",
+                   "--codec", "mjpeg", "--framerate", "15", "--flush", "-o", "-"]
+        if self.wrist:
+            devices = sorted(Path("/dev/v4l/by-id").glob("*Sonix*video-index0"))
+            if len(devices) != 1:
+                raise Stop("Wrist camera is missing or ambiguous")
+            command = ["ffmpeg", "-nostdin", "-loglevel", "error", "-f", "v4l2", "-video_size", "640x480",
+                       "-framerate", "15", "-i", str(devices[0]), "-f", "image2pipe", "-c:v", "mjpeg", "-"]
+        self.camera = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        self.thread = threading.Thread(target=self.read, daemon=True)
+        self.thread.start()
+        return self
+
+    def __exit__(self, *_):
+        if self.camera.poll() is None:
+            self.camera.send_signal(signal.SIGINT)
+            try:
+                self.camera.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                self.camera.kill()
+                self.camera.wait()
+        self.thread.join(timeout=4)
+        self.camera.stdout.close()
+
+    def read(self):
+        buffer = bytearray()
+        offset = 0
+        try:
+            with (self.out / "frames.mjpeg").open("wb") as video, (self.out / "frames.jsonl").open("w", buffering=1) as log:
+                while chunk := self.camera.stdout.read1(65536):
+                    buffer.extend(chunk)
+                    while True:
+                        start = buffer.find(b"\xff\xd8")
+                        if start < 0:
+                            del buffer[:-1]
+                            break
+                        end = buffer.find(b"\xff\xd9", start+2)
+                        if end < 0:
+                            del buffer[:start]
+                            break
+                        jpg = bytes(buffer[start:end+2])
+                        del buffer[:end+2]
+                        image = cv2.imdecode(np.frombuffer(jpg, np.uint8), cv2.IMREAD_COLOR)
+                        if image is None or image.shape[:2] != (480, 640):
+                            continue
+                        if self.wrist:
+                            gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+                            metrics = {"sharpness": round(float(cv2.Laplacian(gray, cv2.CV_32F).var()), 2),
+                                       "mean_luma": round(float(gray.mean()), 2)}
+                        else:
+                            hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
+                            src = self.pickup
+                            pickup_change = float(np.mean(cv2.absdiff(hsv[src], self.reference[src]).max(axis=2) > 25))
+                            pad = hsv[self.pad]
+                            hue = np.abs(pad[:, :, 0].astype(int) - self.reference[self.pad][:, :, 0])
+                            pad_change = float(np.mean(((pad[:, :, 1] < 65) | (np.minimum(hue, 180-hue) > 12))[self.pad_mask])) if np.any(self.pad_mask) else None
+                            metrics = {"pickup_change": pickup_change, "pad_change": pad_change}
+                        video.write(jpg)
+                        with self.condition:
+                            self.index += 1
+                            log.write(json.dumps({"frame": self.index, "t": round(time.monotonic()-self.start, 4),
+                                                  "phase": self.phase, "offset": offset, "bytes": len(jpg),
+                                                  "monotonic_ns": time.monotonic_ns(), **metrics})+"\n")
+                            self.latest = (image, jpg, self.index)
+                            self.last_frame_at = time.monotonic()
+                            offset += len(jpg)
+                            self.condition.notify_all()
+        except Exception as error:
+            self.error = error
+        finally:
+            with self.condition:
+                self.condition.notify_all()
+
+    def capture(self, path):
+        with self.condition:
+            previous = self.index
+            if not self.condition.wait_for(lambda: self.index > previous or self.error is not None, timeout=5):
+                raise Stop("CSI stream did not provide a fresh frame")
+            if self.error is not None:
+                raise Stop(f"CSI frame stream failed: {self.error}")
+            image, jpg, self.saved_index = self.latest
+        path.write_bytes(jpg)
+        return image.copy()
+
+
+class RuleRunner(Runner):
+    def log(self, event, **data):
+        if hasattr(self, "stream"):
+            self.stream.phase = f"{event}:{data.get('phase', data.get('tag', ''))}"
+            data["camera_frame"] = self.stream.index
+        if hasattr(self, "wrist"):
+            self.wrist.phase = f"{event}:{data.get('phase', data.get('tag', ''))}"
+            data["wrist_frame"] = self.wrist.index
+        super().log(event, **data)
+
+    def frame(self, tag):
+        image, filename = super().frame(tag)
+        if hasattr(self, "wrist"):
+            self.wrist.capture(self.wrist.out / filename)
+            self.frames_by_name[filename] = [self.stream.saved_index, self.wrist.saved_index]
+        return image, filename
+
+    frames_by_name = None
+    active_grasp = None
+    jaw_authorized = False
+    visual_shift = None
+
+    def visual_gate(self, phase, frame, **context):
+        review = self.out / f"review-{frame}.json"
+        overhead, wrist = self.frames_by_name[frame]
+        self.log("visual_review", phase=phase, frame=frame, response=review.name,
+                 overhead_image_index=overhead, wrist_image_index=wrist, **context)
+        expires = min(self.deadline, time.monotonic() + 60)
+        while time.monotonic() < expires and not STOP.exists():
+            if review.is_file():
+                decision = load(review)
+                if decision.get("action") in {"proceed", "adjust", "stop"}:
+                    self.log("visual_decision", phase=phase, frame=frame, **decision)
+                    return decision
+            time.sleep(.25)
+        raise Stop(f"{phase}: no visual decision before stop or timeout")
+
+    def confirm_close(self, target):
+        material = self.active_grasp
+        for attempt in range(3):
+            q = self.rig.read()
+            _, frame = self.frame(f"{material}_preclose_{attempt}")
+            full_close_gap = self.finger_gap([*q[:5], 175])
+            decision = self.visual_gate("preclose", frame, measured=q, material=material,
+                                        full_close_gap_mm=round(full_close_gap, 1))
+            if decision["action"] == "proceed":
+                if full_close_gap < 3:
+                    raise Stop(f"{material}: the full jaw stroke would cross the clearance floor")
+                return [*q[:5], target[5]]
+            if decision["action"] != "adjust" or attempt == 2:
+                raise Stop(f"{material}: fingers and object were not aligned")
+            current = np.array(self.arm.measure(q)["gripping_point_mm"])
+            src = camera_point(decision["fingers"], current[2], self.cam)
+            dst = camera_point(decision["pickup"], current[2], self.cam)
+            shift = np.subtract(dst, src)
+            length = np.linalg.norm(shift[:2])
+            if not np.isfinite(length) or length < 2:
+                raise Stop("Invalid visual alignment delta")
+            shift *= min(1., 20. / length)
+            leveled = current + shift
+            for lift_mm in (0, 4, 8, 12, 16):
+                raised = leveled + [0., 0., lift_mm]
+                try:
+                    adjusted = self.ik(raised, q, APPROACH_JAW)
+                except ValueError:
+                    continue
+                if self.finger_gap([*adjusted[:5], 175]) >= 6:
+                    break
+            else:
+                raise Stop("No adjusted pose has enough clearance to close")
+            self.log("visual_target", material=material, shift_mm=shift.round(1),
+                     raised_mm=lift_mm, planned_joints=adjusted)
+            above = np.array([0., 0., max(32., lift_mm + 22.)])
+            retract = self.ik(current + above, q, APPROACH_JAW)
+            cross = self.ik(current + above + shift, retract, APPROACH_JAW)
+            self.goto(retract, min_gap=18, chunk=3, tag="visual_retract")
+            self.goto(cross, min_gap=40, chunk=3, tag="visual_align_above")
+            self.descend_joints(self.rig.read(), adjusted, tag="visual_lower",
+                               max_step=1., fine_below=self.canvas((current + shift)[:2]) + 10)
+            self.visual_shift = shift if self.visual_shift is None else self.visual_shift + shift
+        raise Stop("Visual alignment limit reached")
+
+    def goto(self, goal, *args, **kwargs):
+        if self.visual_shift is not None and kwargs.get("tag") == f"{self.active_grasp}_lift":
+            xyz = np.array(self.arm.measure(goal)["gripping_point_mm"])
+            goal = self.ik(xyz + self.visual_shift, self.rig.read(), goal[5])
+        return super().goto(goal, *args, **kwargs)
+
+    def grasp(self, name, pixel):
+        self.active_grasp = name
+        self.jaw_authorized = False
+        self.visual_shift = None
+        original_tip_height = auto.CLOSED_TIP_MM
+        original_seeds = GRASP_HISTORY[name]
+        if name == "paper":
+            auto.CLOSED_TIP_MM = 12
+        elif name == "plastic":
+            auto.CLOSED_TIP_MM = 24
+            GRASP_HISTORY[name] = [[*pose[:4], BOTTLE_EXTERIOR_WRIST] for pose in original_seeds]
+            self.log("grasp_strategy", material=name, target="neck_exterior",
+                     wrist=BOTTLE_EXTERIOR_WRIST, pixel=pixel)
+        try:
+            return super().grasp(name, pixel)
+        finally:
+            auto.CLOSED_TIP_MM = original_tip_height
+            GRASP_HISTORY[name] = original_seeds
+            self.active_grasp = None
+
+    def write(self, target, ms):
+        if self.active_grasp and target[5] >= GRIP[self.active_grasp]:
+            current = self.rig.read()
+            if not self.jaw_authorized:
+                target = self.confirm_close(target)
+                self.jaw_authorized = True
+            elif max(abs(a-b) for a,b in zip(target[:5], current[:5])) <= 2:
+                target = [*current[:5], target[5]]
+        if self.active_grasp and self.finger_gap(target) < 3:
+            raise Stop(f"{self.active_grasp}: commanded fingers fall below the 3 mm modeled floor")
+        if any(stream.error is not None or time.monotonic() - stream.last_frame_at > .8
+               for stream in (self.stream, self.wrist)):
+            raise Stop("Overhead or wrist stream is stale; refusing motor command")
+        self.log("command", target=target, duration_ms=ms)
+        measured = super().write(target, ms)
+        self.log("feedback", measured=measured)
+        return measured
+
+    def descend_joints(self, q_from, q_to, **kwargs):
+        if self.active_grasp:
+            _, frame = self.frame(f"{self.active_grasp}_before_descent")
+            review = self.visual_gate("descent", frame, material=self.active_grasp,
+                                      measured=self.rig.read(), proposed=q_to)
+            if review["action"] != "proceed":
+                raise Stop(f"{self.active_grasp}: the approach was not visually verified")
+            closed = [*q_to[:5], GRIP[self.active_grasp]]
+            gap = self.finger_gap(closed)
+            if gap < 3:
+                raise Stop(f"{self.active_grasp}: planned closing clearance is {gap:.1f} mm")
+        if self.active_grasp != "paper":
+            return super().descend_joints(q_from, q_to, **kwargs)
+        start = np.array(self.arm.measure(q_from)["gripping_point_mm"])
+        goal = np.array(self.arm.measure(q_to)["gripping_point_mm"])
+        positions = np.linspace(start, goal, max(2, math.ceil(abs(goal[2]-start[2])/9.)+1))[1:-1]
+        route = []
+        previous = q_from
+        for point in positions:
+            pose = self.ik(point, previous, APPROACH_JAW)
+            if max(abs(a-b) for a,b in zip(previous[:5], pose[:5])) > 14 or self.finger_gap(pose) < 15:
+                raise Stop("Cartesian descent does not retain a continuous clear solution")
+            route.append(pose)
+            previous = pose
+        if max(abs(a-b) for a,b in zip(previous[:5], q_to[:5])) > 14:
+            raise Stop("Cartesian descent cannot reach the closing pose continuously")
+        route.append(q_to)
+        self.log("vertical_route", material="paper", waypoints=route, start_xyz=start.round(1), end_xyz=goal.round(1))
+        measured = q_from
+        for target in route:
+            kind, measured = super().descend_joints(measured, target, **kwargs)
+            if kind == "contact":
+                return kind, measured
+        return kind, measured
+
+    def locate_fingers(self, q, tag):
+        before, a = self.frame(tag + "_jawA")
+        self.write([*q[:5], 95], 400)
+        after, b = self.frame(tag + "_jawB")
+        self.write(q, 400)
+        predicted = finger_change_point(self.arm, q)
+        pixel = project(predicted, self.cam)
+        region = np.zeros(before.shape[:2], dtype=np.uint8)
+        cv2.circle(region, tuple(np.rint(pixel).astype(int)), 65, 1, -1)
+        changed = np.uint8((cv2.absdiff(before, after).max(axis=2) > 35) & (region > 0))
+        changed = cv2.morphologyEx(changed, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+        y, x = np.nonzero(changed)
+        if len(x) < 150:
+            raise Stop("Finger position could not be verified at hover")
+        observed = np.array([x.mean(), y.mean()])
+        error = camera_point(observed, predicted[2], self.cam)[:2] - predicted[:2]
+        self.log("fingers", frames=[a, b], predicted_px=pixel.round(1), observed_px=observed.round(1),
+                 correction_mm=error.round(1), changed_px=len(x))
+        if np.linalg.norm(error) > 25:
+            raise Stop("Finger correction exceeded the rule trial limit")
+        return error
+
+    def target_xyz(self, name, pixel, offset):
+        from test1_auto import GRASP_TRIM_MM, OBJECT_PIXEL_HEIGHT
+
+        height = 32.0 if name == "plastic" else OBJECT_PIXEL_HEIGHT[name]
+        xy = camera_point(pixel, NOMINAL_PLANE + height, self.cam)[:2]
+        for _ in range(3):
+            xy = camera_point(pixel, self.canvas(xy) + height, self.cam)[:2] - offset
+        above = self.grasp_height(name)
+        return np.array([*xy, self.canvas(xy) + above + GRASP_TRIM_MM]), REF_DEPTH[name], GRIP[name], above
+
+
+def load(path):
+    return json.loads(path.read_text(encoding="utf-8-sig"))
+
+
+def make_runner(args, rig=None, write_ok=False):
+    annotations = load(args.annotations)
+    calibration = annotations.get("camera_override") or load(args.camera)
+    runner = RuleRunner(rig, args.out, calibration, None, None, write_ok=write_ok)
+    runner.plane = load(args.canvas_map)["plane"]
+    return runner
+
+
+def route(start, points, pads):
+    def score(order):
+        travel = 0.0
+        current = start
+        for name in order:
+            travel += math.dist(current, points[name]) + math.dist(points[name], pads[name])
+            current = pads[name]
+        return travel
+
+    candidates = sorted((score(order), order) for order in itertools.permutations(points))
+    return [{"distance_mm": round(distance, 1), "order": order} for distance, order in candidates]
+
+
+def check_hover(runner, name, xyz):
+    seed = min(GRASP_HISTORY[name], key=lambda pose: math.dist(
+        runner.arm.measure([*pose, 30])["gripping_point_mm"][:2], xyz[:2]))
+    if name == "plastic":
+        seed = [*seed[:4], BOTTLE_EXTERIOR_WRIST]
+    for height in (HOVER, 40.0, 25.0):
+        try:
+            hover = runner.ik([*xyz[:2], xyz[2] + height], seed, APPROACH_JAW)
+        except ValueError:
+            continue
+        if runner.finger_gap(hover) >= 35:
+            return hover
+    raise Stop(f"{name}: no hover with adequate modeled clearance")
+
+
+def plan(args):
+    runner = make_runner(args)
+    annotations = load(args.annotations)
+    points = {name: runner.target_xyz(name, pixel, np.zeros(2))[0]
+              for name, pixel in annotations["objects"].items()}
+    image = cv2.imread(str(args.before))
+    if image is None:
+        raise Stop("Plan image unreadable")
+    pad_pixels = annotations.get("known_pad_pixels")
+    if pad_pixels is None:
+        pad_pixels = destinations(image, need={COLORS[name] for name in points})
+    for name in points:
+        color = COLORS[name]
+        pad_near(image, color, pad_pixels[color])
+    pads = {}
+    for name in points:
+        pixel = pad_pixels[COLORS[name]]
+        xy = camera_point(pixel, NOMINAL_PLANE, runner.cam)[:2]
+        for _ in range(3):
+            xy = camera_point(pixel, runner.canvas(xy), runner.cam)[:2]
+        pads[name] = xy
+    start_xyz = runner.arm.measure(annotations["start_joints"])["gripping_point_mm"]
+    routes = route(start_xyz[:2], {k: v[:2] for k, v in points.items()}, pads)
+    result = {
+        **annotations, "pads": {k: v for k, v in pad_pixels.items()},
+        "points": {k: v.round(1).tolist() for k, v in points.items()},
+        "pickup_pad_distance_mm": {k: round(math.dist(v[:2], pads[k]), 1) for k, v in points.items()},
+        "routes": routes,
+        "hover": {k: check_hover(runner, k, v) for k, v in points.items()},
+    }
+    print(json.dumps(result, indent=2))
+
+
+def same_patch(reference, current, xy):
+    x, y = (round(v) for v in xy)
+    region = np.s_[y-15:y+16, x-15:x+16]
+    a, b = reference[region], current[region]
+    if a.shape != (31, 31, 3) or b.shape != a.shape:
+        return False
+    return float(np.median(cv2.absdiff(a, b))) <= 18
+
+
+def pad_near(image, color, expected):
+    # The red sheet is clipped at the image edge. Exposure can split its color mask.
+    x, y = (round(v) for v in expected)
+    left, top = max(0, x-62), max(0, y-62)
+    crop = image[top:y+63, left:x+63]
+    hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
+    bands = {"red": [(0, 10), (168, 179)], "green": [(35, 85)], "blue": [(95, 135)]}
+    mask = np.zeros(hsv.shape[:2], dtype=np.uint8)
+    for lo, hi in bands[color]:
+        mask |= cv2.inRange(hsv, (lo, 85, 40), (hi, 255, 255))
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
+    _, labels, stats, centers = cv2.connectedComponentsWithStats(mask)
+    label = labels[y-top, x-left]
+    if not label or stats[label, cv2.CC_STAT_AREA] < 1200:
+        raise Stop(f"{color}: the annotated pad is no longer visible")
+    center = centers[label] + [left, top]
+    return center
+
+
+def verify_pad(reference, current, color, expected):
+    delta = pad_near(current, color, expected) - pad_near(reference, color, expected)
+    if np.linalg.norm(delta) > 6:
+        raise Stop(f"{color}: the annotated pad shifted")
+    return np.asarray(expected) + delta
+
+
+def record_release(runner, name, pose):
+    runner.stream.capture(runner.out / f"{name}_release_start.jpg")
+    runner.log("release_start", material=name, video="frames.mjpeg")
+    runner.goto(pose, min_gap=12, tag=f"{name}_release")
+    runner.log("release_end", material=name, video="frames.mjpeg")
+    time.sleep(1.)
+    runner.stream.capture(runner.out / f"{name}_release_end.jpg")
+    return "frames.mjpeg"
+
+
+def release_pose(runner, material, pad, grip, opening):
+    for attempt in range(3):
+        measured = runner.rig.read()
+        _, frame = runner.frame(f"{material}_before_release_{attempt}")
+        decision = runner.visual_gate("before_release", frame, material=material,
+                                      pad_px=pad, measured=measured)
+        if decision["action"] == "proceed":
+            return [*measured[:5], opening]
+        if decision["action"] != "adjust" or attempt == 2:
+            raise Stop(f"{material}: placement approach was not visually verified")
+        current = np.array(runner.arm.measure(measured)["gripping_point_mm"])
+        # The reviewer supplies an estimated board-plane contact point, using both views.
+        observed = np.asarray(decision.get("contact_pixel"), dtype=float)
+        if observed.shape != (2,) or not np.isfinite(observed).all():
+            raise Stop("Placement correction requires a visible estimated contact point")
+        height = runner.canvas(current[:2])
+        shift = camera_point(pad, height, runner.cam) - camera_point(observed, height, runner.cam)
+        length = np.linalg.norm(shift[:2])
+        if not np.isfinite(length) or length < 2:
+            raise Stop("Invalid placement correction")
+        shift *= min(1., 20. / length)
+        shift[2] = 0.
+        above = np.array([0., 0., 30.])
+        try:
+            retract = runner.ik(current + above, measured, grip)
+            cross = runner.ik(current + above + shift, retract, grip)
+            corrected = runner.ik(current + shift, cross, grip)
+        except ValueError as error:
+            raise Stop(f"{material}: no reachable placement correction") from error
+        runner.log("placement_correction", material=material, contact_px=observed,
+                   shift_mm=shift.round(1), target=corrected)
+        runner.goto(retract, min_gap=12, chunk=3, tag=f"{material}_placement_raise")
+        runner.goto(cross, min_gap=25, chunk=3, tag=f"{material}_placement_shift")
+        runner.goto(corrected, min_gap=12, chunk=3, tag=f"{material}_placement_lower")
+    raise Stop("Placement review limit reached")
+
+
+def execute(args, runner, reference, selected, spec):
+    finished = []
+    for name in selected:
+        if time.monotonic() >= args.deadline:
+            raise Stop("Time limit reached between transfers")
+        pixel = spec["objects"][name]
+        pad_key = COLORS[name]
+        before, frame = runner.frame(f"{name}_before")
+        pad = verify_pad(reference, before, pad_key, spec["pads"][pad_key])
+        if not same_patch(reference, before, pixel):
+            raise Stop(f"{name}: the pickup scene or destination moved")
+        runner.log("acquire", material=name, pixel=pixel, pad=pad, frame=frame)
+        _, grip, lift, held = runner.grasp(name, pixel)
+        review = runner.visual_gate("lift", lift, material=name, jaw_resistance=bool(held))
+        runner.log("grasp_verdict", material=name, frame=lift, confirmed=review["action"] == "proceed",
+                   jaw_resistance=bool(held), reason=review.get("reason"))
+        if review["action"] != "proceed":
+            runner.home(f"{name}_empty")
+            raise Stop(f"{name}: the image did not confirm that the object was lifted")
+        runner.pitch = None
+        poses = placement_poses(name, grip)
+        if "drop_pixel" in spec:
+            point = camera_point(spec["drop_pixel"], runner.canvas([0, 0]), runner.cam)
+            point[2] = spec["drop_tcp_height_mm"]
+            place = runner.ik(point, poses[0], grip)
+            if runner.finger_gap(place) < 12:
+                raise Stop("Calculated paper placement clearance is too small")
+            runner.log("drop_target", material=name, pixel=spec["drop_pixel"], target=place)
+            poses = [place, [*place[:5], poses[-1][5]]]
+        current = runner.rig.read()
+        carry = [*HOME[1:5], grip]
+        runner.goto([current[0], *carry], min_gap=27, tag=f"{name}_raise_for_transfer")
+        runner.goto([poses[0][0], *carry], min_gap=27, tag=f"{name}_turn_above_board")
+        for pose in poses[:-1]:
+            runner.goto(pose, min_gap=12, tag=f"{name}_place")
+        opening_pose = release_pose(runner, name, pad, grip, poses[-1][5])
+        video = record_release(runner, name, opening_pose)
+        runner.home(f"{name}_return")
+        after, saved = runner.frame(f"{name}_after")
+        try:
+            evidence = verify_transfer(before, after, pad, pixel)
+        except RuntimeError as error:
+            evidence = {"final_image_error": str(error)}
+        review = runner.visual_gate("placement", saved, material=name, video=video,
+                                    pad_px=pad, final_image=evidence)
+        runner.log("verify", material=name, lift=lift, after=saved, release_video=video,
+                   placement_confirmed=review["action"] == "proceed", final_image=evidence)
+        if review["action"] != "proceed":
+            raise Stop(f"{name}: contact within the destination pad was not verified")
+        finished.append(name)
+    runner.log("result", placed=finished, count=len(finished))
+
+
+def run(args):
+    spec = load(args.annotations)
+    # Paper-only empirical downstroke is not part of this process.
+    auto.JOINT34_EXTRA_DEG = 0
+    reference = cv2.imread(str(args.before))
+    if reference is None:
+        raise Stop("Plan image unreadable")
+    args.out.mkdir(parents=True, exist_ok=False)
+    args.deadline = time.monotonic() + 360
+    selected = spec["routes"][0]["order"][:args.limit]
+    # The explicit launcher requested motion. Capture and validate while still stopped.
+    name = selected[0]
+    if len(selected) != 1:
+        raise Stop("Use one reviewed transfer per frame-indexed trial")
+    wrist_folder = args.out / "wrist"
+    wrist_folder.mkdir()
+    with Rig() as rig, FrameStream(args.out, reference, spec["objects"][name],
+                                   spec["pads"][COLORS[name]]) as stream, FrameStream(
+                                       wrist_folder, reference, spec["objects"][name],
+                                       spec["pads"][COLORS[name]], wrist=True) as wrist:
+        rig.capture = stream.capture
+        runner = make_runner(args, rig, write_ok=True)
+        runner.stream = stream
+        runner.wrist = wrist
+        runner.frames_by_name = {}
+        runner.deadline = args.deadline
+        # CSI auto white balance can change the apparent pad color during startup.
+        warmup = time.monotonic() + 7
+        while min(stream.index, wrist.index) < 45 and not stream.error and not wrist.error:
+            if time.monotonic() >= warmup:
+                break
+            time.sleep(.05)
+        try:
+            if min(stream.index, wrist.index) < 45:
+                raise Stop("Both cameras must stream stably before motion")
+            if not STOP.exists():
+                raise Stop("Expected the stop file before starting")
+            initial = rig.read()
+            if max(abs(a-b) for a,b in zip(initial, spec["start_joints"])) > 3:
+                raise Stop(f"Start pose changed: {initial}")
+            before, frame = runner.frame("preflight")
+            for name in selected:
+                if not same_patch(reference, before, spec["objects"][name]):
+                    raise Stop(f"{name}: object changed since visual identification")
+                verify_pad(reference, before, COLORS[name], spec["pads"][COLORS[name]])
+            runner.log("start", joints=initial, ordered=selected, frame=frame)
+            STOP.unlink()
+            try:
+                execute(args, runner, reference, selected, spec)
+            finally:
+                STOP.touch()
+        except Stop as error:
+            runner.log("stopped", reason=str(error))
+            return 2
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", choices=("plan", "run"))
+    parser.add_argument("--camera", type=Path, required=True)
+    parser.add_argument("--canvas-map", type=Path, required=True)
+    parser.add_argument("--before", type=Path, required=True)
+    parser.add_argument("--annotations", type=Path, required=True)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--limit", type=int, choices=(1, 2, 3), default=1)
+    args = parser.parse_args()
+    if args.command == "plan":
+        plan(args)
+        return 0
+    return run(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
