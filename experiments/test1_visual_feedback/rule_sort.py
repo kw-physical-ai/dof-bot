@@ -86,6 +86,32 @@ def vinyl_still_at_source(samples):
     ) for scores in samples)
 
 
+def paper_lift_evidence(before, after, pickup, jaw_resistance, commanded, elevated):
+    """Report the paper source and jaw feedback without treating occlusion as lift evidence."""
+    result = {"jaw_resistance_at_close": bool(jaw_resistance),
+              "elevated_jaw_error_deg": abs(commanded - elevated),
+              "source_scores": [], "source_visible": False, "stop_before_carry": False}
+    if after is None:
+        return result
+    reference, current = [cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) for frame in (before, after)]
+    x, y = (round(v) for v in pickup)
+    for radius in (13, 19):
+        width = 2*radius + 1
+        extent = radius + 4
+        template = reference[y-radius:y+radius+1, x-radius:x+radius+1]
+        search = current[y-extent:y+extent+1, x-extent:x+extent+1]
+        if template.shape != (width, width) or search.shape != (2*extent+1,)*2 or template.std() < 10:
+            return result
+        _, score, _, (u, v) = cv2.minMaxLoc(cv2.matchTemplate(search, template, cv2.TM_CCOEFF_NORMED))
+        darkness = float(np.mean(search[v:v+width, u:u+width] < 80))
+        result["source_scores"].append({"correlation": round(score, 3), "dark_fraction": round(darkness, 3)})
+    result["source_visible"] = all(r["correlation"] >= .72 and r["dark_fraction"] < .15
+                                   for r in result["source_scores"])
+    result["stop_before_carry"] = (result["source_visible"] and not jaw_resistance
+                                   and result["elevated_jaw_error_deg"] < 3)
+    return result
+
+
 class FrameStream:
     """Own the CSI camera for the trial and index every decoded frame."""
     def __init__(self, out, reference, pickup, pad, wrist=False):
@@ -798,8 +824,19 @@ def execute(args, runner, reference, selected, spec):
         if not same_patch(reference, before, pixel):
             raise Stop(f"{name}: the pickup scene or destination moved")
         runner.log("acquire", material=name, pixel=pixel, pad=pad, frame=frame)
-        _, grip, lift, held = runner.grasp(name, pixel, spec.get("reviewed_pickup_xy", {}).get(name))
-        review = runner.visual_gate("lift", lift, material=name, jaw_resistance=bool(held))
+        elevated, grip, lift, held = runner.grasp(name, pixel, spec.get("reviewed_pickup_xy", {}).get(name))
+        context = {}
+        if name == "paper":
+            evidence = paper_lift_evidence(before, cv2.imread(str(runner.out / lift)),
+                                           pixel, held, grip, elevated[5])
+            context["paper_lift_evidence"] = evidence
+            runner.log("paper_lift_evidence", material=name, frame=lift, **evidence)
+            if evidence["stop_before_carry"]:
+                runner.log("carry_guard", material=name, frame=lift,
+                           reason="Paper visible at pickup with an empty elevated jaw")
+                runner.home("paper_empty_grip")
+                raise Stop("Paper remains at pickup and the elevated jaw shows no grip resistance")
+        review = runner.visual_gate("lift", lift, material=name, jaw_resistance=bool(held), **context)
         runner.log("grasp_verdict", material=name, frame=lift, confirmed=review["action"] == "proceed",
                    jaw_resistance=bool(held), reason=review.get("reason"))
         if review["action"] != "proceed":
