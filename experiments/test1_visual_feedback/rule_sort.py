@@ -135,6 +135,21 @@ def reverse_open_path(trace, current, finger_gap):
     return path
 
 
+def checked_home_path(current, finger_gap, minimum=18):
+    """Check the complete board clearance before folding and then turning home."""
+    waypoints = [[current[0], *HOME[1:]], HOME]
+    segment_gaps = []
+    start = current
+    for target in waypoints:
+        span = max(abs(a-b) for a, b in zip(start, target))
+        gap = min(finger_gap(q) for q in np.linspace(start, target, max(1, int(span)) + 1))
+        if gap < minimum:
+            raise Stop(f"Return path would reduce the modeled board clearance to {gap:.1f} mm")
+        segment_gaps.append(gap)
+        start = target
+    return waypoints, segment_gaps
+
+
 class FrameStream:
     """Own the CSI camera for the trial and index every decoded frame."""
     def __init__(self, out, reference, pickup, pad, wrist=False):
@@ -311,6 +326,12 @@ class RuleRunner(Runner):
             if max(abs(a-b) for a, b in zip(target, measured)) > 3:
                 raise Stop("The arm did not follow its recorded open-grip return")
         self.log("open_return_complete", measured=self.rig.read())
+
+    def home(self, tag="home"):
+        waypoints, clearances = checked_home_path(self.rig.read(), self.finger_gap)
+        self.log("checked_home", tag=tag, targets=waypoints, clearance_mm=clearances)
+        self.goto(waypoints[0], min_gap=18, tag=tag + "_body")
+        return self.goto(waypoints[1], min_gap=18, tag=tag + "_yaw")
 
     def confirm_close(self, target):
         material = self.active_grasp

@@ -75,6 +75,8 @@ When stopping at the descent or preclose review, the reviewer can set `clear_for
 
 In a live high observation trial, the arm replayed 34 open-jaw waypoints and finished within one degree of its observation pose without starting descent. Replay also validated the return from a recorded low open approach and rejected a repeat after the wide closing stroke.
 
+Normal lift, carry and release returns check the modeled clearance of both homing segments before motion. The arm folds with the base angle fixed and rotates the base only after folding. A live return from an elevated empty-jaw pose exercised both segments. The stricter closure test at that pose was declined before jaw motion, leaving the jaw open for the return.
+
 ## Evaluate offline
 
 Keep field recordings under `learning/raw` and review labels in `learning/reviewed.json`. Each label contains the relative result folder, lift JPEG filename, whether the object lifted, and whether the first contact was inside the destination. Use JSON `null` for an unconfirmed placement. Run `prepare_grasp_data.py` before `train_visual_lift.py`. The latter evaluates paper lifts with entire trial groups held out. Use `--bundle` and `--dataset` when running it from a separate checkout. Supply `--fallback-camera` if older runs lack calibration and the bundle holds it at a different path.
