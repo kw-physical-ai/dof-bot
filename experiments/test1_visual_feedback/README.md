@@ -44,3 +44,9 @@ The latest offline paper evaluation covered 16 examples across 14 trial groups. 
 `learn_worker.py` runs beside the archived labels and training scripts inside a separate directory under the Pi Test1 runtime root. Give it a run duration and a verified bundle path. It imports explicit lift decisions from completed trials while the robot is stopped, preserving prior review labels. When new labels are available it rebuilds the index and runs the offline evaluation. The resulting model stays in the worker directory.
 
 `replay_motion.py` scans the indexed overhead and wrist recordings in a Test1 runtime directory. For each review window it reports the frame numbers with the largest image changes. These are the first frames to inspect for displacement or separation. Arm movement and occlusion can also change the image, so the scores are review cues.
+
+## Compare candidates without moving the arm
+
+`check_paths.py` compares wrist angles, pitch, grasp height and approach height for the bottle using the calibrated arm model. It checks the approach, vertical descent and full jaw closure. It also calculates clearance for a range of release heights at previously recorded paper poses. Supply a field bundle and its camera fit and board map. Run the checker with one or more annotated `--pickup` pixels and optional measured `--paper-pose` joint vectors. The report checks modeled clearance. Grasp and placement still require physical observation.
+
+`learning/evaluate_crop_sizes.py` compares five image window sizes. It chooses a size inside each training split and scores the choice against a separate held-out trial. On the first 16 paper samples, the nested selection and fixed 144-pixel window both scored 12/16. The jaw rule scored 16/16. The dataset had one independent positive lift for the bottle and one for vinyl, so those materials were omitted from the nested evaluation.

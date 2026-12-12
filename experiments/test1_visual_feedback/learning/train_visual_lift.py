@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parent
 HOG = cv2.HOGDescriptor((64, 64), (16, 16), (8, 8), (8, 8), 9)
 
 
-def read_features(row, root, arm, project, fallback_camera):
+def read_features(row, root, arm, project, fallback_camera, crop_size=144):
     events = [json.loads(line) for line in (root / row["log"]["path"]).read_text().splitlines()]
     grip_name = Path(row["grip_frame"]["path"]).name
     start, = [i for i, e in enumerate(events) if e.get("frame") == grip_name and e["event"] == "grip"]
@@ -25,7 +25,7 @@ def read_features(row, root, arm, project, fallback_camera):
     image = cv2.imread(str(root / row["lift_frame"]["path"]), cv2.IMREAD_GRAYSCALE)
     if image is None:
         raise ValueError("Lift image is unreadable")
-    window = cv2.getRectSubPix(image, (144, 144), (float(u), float(v)))
+    window = cv2.getRectSubPix(image, (crop_size, crop_size), (float(u), float(v)))
     patch = cv2.resize(window, (64, 64), interpolation=cv2.INTER_AREA)
     feature = HOG.compute(patch).ravel()
     return feature / max(np.linalg.norm(feature), 1e-8)
