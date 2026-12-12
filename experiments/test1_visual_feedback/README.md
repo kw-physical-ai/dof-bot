@@ -50,3 +50,9 @@ The latest offline paper evaluation covered 16 examples across 14 trial groups. 
 `check_paths.py` compares wrist angles, pitch, grasp height and approach height for the bottle using the calibrated arm model. It checks the approach, vertical descent and full jaw closure. It also calculates clearance for a range of release heights at previously recorded paper poses. Supply a field bundle and its camera fit and board map. Run the checker with one or more annotated `--pickup` pixels and optional measured `--paper-pose` joint vectors. The report checks modeled clearance. Grasp and placement still require physical observation.
 
 `learning/evaluate_crop_sizes.py` compares five image window sizes. It chooses a size inside each training split and scores the choice against a separate held-out trial. On the first 16 paper samples, the nested selection and fixed 144-pixel window both scored 12/16. The jaw rule scored 16/16. The dataset had one independent positive lift for the bottle and one for vinyl, so those materials were omitted from the nested evaluation.
+
+`track_scene.py` searches near a previously reviewed position for each material. It tracks the local image patch and flags weak or ambiguous matches. A new observation still needs its own work-area and motion checks. On the recent field frames, the patch tracker retained the known bottle and vinyl positions and flagged the paper after it moved. The global detector had mislabeled the vinyl as paper in one of those frames.
+
+## Randomized simulation campaign
+
+`sim/campaign.py` continues training on newly randomized three-material scenes until its time limit. It checks separate held-out scenes at three error levels after each batch and writes a candidate model. Simulated items beyond the reachable workspace are skipped, and credit is based on first contact inside the correct pad. The campaign drives the synthetic camera and geometry only. Its candidate stays separate from the field controller.
