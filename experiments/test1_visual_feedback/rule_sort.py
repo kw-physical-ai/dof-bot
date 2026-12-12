@@ -180,8 +180,11 @@ class RuleRunner(Runner):
             _, frame = self.frame(f"{material}_preclose_{attempt}")
             full_close_gap = self.finger_gap([*q[:5], 175])
             decision = self.visual_gate("preclose", frame, measured=q, material=material,
-                                        full_close_gap_mm=round(full_close_gap, 1))
+                                        full_close_gap_mm=round(full_close_gap, 1),
+                                        requires_exterior_sides=material == "plastic")
             if decision["action"] == "proceed":
+                if material == "plastic" and decision.get("exterior_sides_confirmed") is not True:
+                    raise Stop("Bottle neck exterior is not visibly flanked by both fingers")
                 if full_close_gap < 3:
                     raise Stop(f"{material}: the full jaw stroke would cross the clearance floor")
                 return [*q[:5], target[5]]

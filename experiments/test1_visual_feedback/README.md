@@ -13,7 +13,13 @@ Copy `rule_sort.py` into the Test1 trial folder containing that trial's input im
 
 The runner pauses at review gates. The review event gives the expected response filename. The reviewer writes a JSON decision containing `action` and `reason`. Valid actions are `proceed`, `adjust`, and `stop`. A preclose correction also requires `fingers` and `pickup` image coordinates. A correction before release requires `contact_pixel`, the estimated first contact location in the overhead image. Save the decision through a temporary file and rename it into place.
 
+A preclose `proceed` decision for the bottle also requires `"exterior_sides_confirmed": true`. Set it after seeing a fingertip on each side of the neck. The camera views must show enough of both fingertips to make that judgment.
+
 `review_frames.py` extracts the indexed overhead frames around release from a local copy of a trial. The paired wrist stream is recorded in the trial's `wrist` subfolder.
+
+## Bottle exterior field observations
+
+Two field attempts targeted the outside of the bottle neck. The first ended while waiting for a preclose decision. In the second, two lateral corrections brought the upper finger across the shoulder. The other finger remained obscured in the overhead view, and the wrist view clipped the neck at its lower edge. The run stopped before closing and the arm returned home. These attempts provide alignment evidence. A previous lip-targeted trial recorded the bottle shifting on the board while the jaws closed with no clear resistance or lift.
 
 ## Evaluate offline
 
