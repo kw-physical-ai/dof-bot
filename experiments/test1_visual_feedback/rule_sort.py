@@ -26,6 +26,24 @@ from test1_scene import destinations
 
 GRIP = {"paper": 117, "vinyl": 160, "plastic": 124}
 BOTTLE_EXTERIOR_WRIST = 65
+MOTION_REVIEWS = {"prestart", "descent", "preclose", "wide_close", "lift", "carry", "before_release"}
+
+
+def review_scene_delta(reviewed, current):
+    """Measure coherent color changes after compensating for camera exposure."""
+    reference, latest = (
+        cv2.GaussianBlur(image, (3, 3), 0).astype(np.float32) for image in (reviewed, current)
+    )
+    low, mid, high = np.percentile(reference[::8, ::8], (15, 50, 85), axis=(0, 1))
+    next_low, next_mid, next_high = np.percentile(latest[::8, ::8], (15, 50, 85), axis=(0, 1))
+    gain = np.clip((next_high - next_low) / np.maximum(high - low, 12), .7, 1.4)
+    delta = latest - ((reference - mid) * gain + next_mid)
+    mask = (np.abs(delta).max(axis=2) > 28).astype(np.uint8)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), dtype=np.uint8))
+    _, _, components, _ = cv2.connectedComponentsWithStats(mask)
+    largest = int(components[1:, cv2.CC_STAT_AREA].max(initial=0))
+    changed = int(mask.sum())
+    return {"largest_px": largest, "changed_px": changed, "changed": largest > 120 or changed > 550}
 
 
 def valid_scene_pixel(point):
@@ -291,29 +309,62 @@ class RuleRunner(Runner):
     open_trace = None
 
     def visual_gate(self, phase, frame, *, stopped=False, **context):
-        review = self.out / f"review-{frame}.json"
-        overhead, wrist = self.frames_by_name[frame]
-        self.log("visual_review", phase=phase, frame=frame, response=review.name,
-                 overhead_image_index=overhead, wrist_image_index=wrist, **context)
-        expires = min(self.deadline, time.monotonic() + 60)
         revision = STOP.stat().st_mtime_ns if stopped and STOP.is_file() else None
-        while time.monotonic() < expires and STOP.exists() == stopped:
-            if stopped and STOP.stat().st_mtime_ns != revision:
+
+        def check_marker():
+            try:
+                current = STOP.stat().st_mtime_ns
+            except FileNotFoundError:
+                current = None
+            if current != revision or stopped != (current is not None):
                 raise Stop(f"{phase}: the stop marker changed during visual review")
-            if review.is_file():
-                decision = load(review)
-                if decision.get("action") in {"proceed", "adjust", "stop"}:
-                    self.log("visual_decision", phase=phase, frame=frame, **decision)
-                    if (phase in {"descent", "preclose"} and decision["action"] == "stop"
-                            and decision.get("clear_for_open_return") is True):
-                        self.return_open_grip()
-                    return decision
-            time.sleep(.25)
-        if stopped:
-            if STOP.is_file() and STOP.stat().st_mtime_ns == revision:
-                raise Stop(f"{phase}: visual review timed out")
-            raise Stop(f"{phase}: the stop marker changed during visual review")
-        raise Stop(f"{phase}: no visual decision before stop or timeout")
+
+        for attempt in range(3):
+            review = self.out / f"review-{frame}.json"
+            overhead, wrist = self.frames_by_name[frame]
+            self.log("visual_review", phase=phase, frame=frame, response=review.name,
+                     overhead_image_index=overhead, wrist_image_index=wrist, **context)
+            expires = min(self.deadline, time.monotonic() + 60)
+            while time.monotonic() < expires:
+                check_marker()
+                decision = load(review) if review.is_file() else {}
+                action = decision.get("action")
+                if action in {"proceed", "adjust", "stop"}:
+                    break
+                time.sleep(.25)
+            else:
+                check_marker()
+                reason = "visual review timed out" if stopped else "no visual decision before timeout"
+                raise Stop(f"{phase}: {reason}")
+
+            open_return = (phase in {"descent", "preclose"} and action == "stop"
+                           and decision.get("clear_for_open_return") is True)
+            if open_return or (phase in MOTION_REVIEWS and action in {"proceed", "adjust"}):
+                current, current_frame = self.frame(f"{phase}_approval_check")
+                viewed = cv2.imread(str(self.out / frame))
+                viewed_wrist = cv2.imread(str(self.wrist.out / frame))
+                current_wrist = cv2.imread(str(self.wrist.out / current_frame))
+                if any(image is None for image in (viewed, viewed_wrist, current_wrist)):
+                    raise Stop(f"{phase}: the paired review images could not be read")
+                changes = {"overhead": review_scene_delta(viewed, current),
+                           "wrist": review_scene_delta(viewed_wrist, current_wrist)}
+                check_marker()
+                if time.monotonic() >= self.deadline:
+                    raise Stop(f"{phase}: the trial deadline expired during image verification")
+                self.log("visual_scene_check", phase=phase, frame=frame, recheck=current_frame,
+                         changes=changes, checked_indices=self.frames_by_name[current_frame])
+                if any(result["changed"] for result in changes.values()):
+                    if open_return or attempt == 2:
+                        raise Stop(f"{phase}: the scene changed after visual review")
+                    frame = current_frame
+                    context.pop("paper_lift_evidence", None)
+                    continue
+
+            check_marker()
+            self.log("visual_decision", phase=phase, frame=frame, **decision)
+            if open_return:
+                self.return_open_grip()
+            return {**decision, "reviewed_frame": frame}
 
     def return_open_grip(self):
         if STOP.exists() or self.jaw_authorized:
@@ -913,10 +964,10 @@ def execute(args, runner, reference, selected, spec):
                 runner.home("paper_empty_grip")
                 raise Stop("Paper remains at pickup and the elevated jaw shows no grip resistance")
         review = runner.visual_gate("lift", lift, material=name, jaw_resistance=bool(held), **context)
+        lift = review["reviewed_frame"]
         runner.log("grasp_verdict", material=name, frame=lift, confirmed=review["action"] == "proceed",
                    jaw_resistance=bool(held), reason=review.get("reason"))
         if review["action"] != "proceed":
-            runner.home(f"{name}_empty")
             raise Stop(f"{name}: the image did not confirm that the object was lifted")
         runner.pitch = None
         if "relocation" in spec:
