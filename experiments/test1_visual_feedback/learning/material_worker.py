@@ -41,10 +41,12 @@ def main():
                             print(json.dumps({"material": material, "status": "insufficient_groups",
                                               "negative": negative, "positive": positive}), flush=True)
                             continue
-                        subprocess.run([sys.executable, str(Path(__file__).with_name("train_visual_lift.py")),
-                                        "--bundle", str(args.bundle), "--dataset", str(args.dataset),
-                                        "--fallback-camera", str(args.dataset / "fallback-camera.json"),
-                                        "--material", material, "--output-dir", str(args.output)], check=True)
+                        command = [sys.executable, str(Path(__file__).with_name("train_visual_lift.py")),
+                                   "--bundle", str(args.bundle), "--dataset", str(args.dataset),
+                                   "--fallback-camera", str(args.dataset / "fallback-camera.json"),
+                                   "--material", material, "--output-dir", str(args.output)]
+                        subprocess.run(command, check=True)
+                        subprocess.run([*command, "--paired"], check=True)
                     last = snapshot
         time.sleep(min(60, max(0, deadline - time.monotonic())))
     print(json.dumps({"event": "finished"}), flush=True)
