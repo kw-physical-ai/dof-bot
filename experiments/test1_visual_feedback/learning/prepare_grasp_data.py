@@ -55,8 +55,15 @@ def index_aborted_approaches():
             continue
         reviews = [event for event in events if event["event"] == "visual_decision"
                    and event.get("phase") == "preclose"]
+        descent_stop = next((event for event in reversed(events)
+                             if event["event"] == "visual_decision"
+                             and event.get("phase") == "descent"
+                             and event.get("action") == "stop"), None)
         fingers = [event for event in events if event["event"] == "fingers" and event.get("frames")]
-        if reviews:
+        if descent_stop:
+            frame = log.parent / descent_stop["frame"]
+            phase, reason = "before_descent", descent_stop.get("reason")
+        elif reviews:
             review = reviews[-1]
             frame = log.parent / review["frame"]
             commands = events[events.index(review) + 1:]
