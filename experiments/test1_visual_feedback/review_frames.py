@@ -57,8 +57,11 @@ def extract_window(root, output, start, stop, wrist=False):
     return selected
 
 
-def gate_packet(root, output, events, gate, before, after):
-    frame = gate["overhead_image_index"]
+def gate_packet(root, output, events, gate, before, after, rank_release=False):
+    frame = gate.get("overhead_image_index", gate.get("camera_frame"))
+    wrist_frame = gate.get("wrist_image_index", gate.get("wrist_frame"))
+    if frame is None or wrist_frame is None:
+        raise ValueError("The review is missing camera frame indices")
     if gate["phase"] == "placement":
         window = gate.get("contact_window") or release_window(events)
         start, stop = window
@@ -80,15 +83,23 @@ def gate_packet(root, output, events, gate, before, after):
                          if e["event"] == "feedback"), None)
     packet = {"trial": root.parent.name, "phase": gate["phase"], "material": gate.get("material"),
               "review_file": gate["response"], "gate_frame": gate["frame"], "measured_joints": measured,
-              "overhead_index": frame, "wrist_index": gate["wrist_image_index"],
+              "overhead_index": frame, "wrist_index": wrist_frame,
+              "gate_index_source": "saved_photos" if "overhead_image_index" in gate and "wrist_image_index" in gate
+              else "event_counters",
               "evidence_window": [start, stop], "views": saved_views, "frames": len(selected)}
+    if rank_release and gate["phase"] == "placement":
+        from release_evidence import release_candidates
+        try:
+            packet["pad_motion"] = release_candidates(root, output, selected, gate["material"], start, stop)
+        except (OSError, KeyError, ValueError):
+            packet["pad_motion"] = {"status": "motion_evidence_unavailable", "windows": []}
     temporary = output / "packet.tmp"
     temporary.write_text(json.dumps(packet, indent=2) + "\n")
     temporary.replace(output / "packet.json")
     return packet
 
 
-def watch_reviews(runtime, output, seconds, before, after):
+def watch_reviews(runtime, output, seconds, before, after, rank_release=False):
     deadline = time.monotonic() + seconds
     previous = None
     output.mkdir(parents=True, exist_ok=True)
@@ -109,7 +120,7 @@ def watch_reviews(runtime, output, seconds, before, after):
             try:
                 packet_path = folder / "packet.json"
                 packet = (json.loads(packet_path.read_text()) if packet_path.is_file() else
-                          gate_packet(root, folder, events, gate, before, after))
+                          gate_packet(root, folder, events, gate, before, after, rank_release))
             except (OSError, StopIteration, ValueError):
                 continue
             status = {"status": "review_pending", **packet, "packet": str(packet_path.relative_to(output))}
@@ -136,13 +147,14 @@ def main():
     parser.add_argument("--gate-frame")
     parser.add_argument("--watch-runtime", type=Path)
     parser.add_argument("--seconds", type=int, default=0)
+    parser.add_argument("--rank-release", action="store_true")
     args = parser.parse_args()
     if min(args.before, args.after, args.seconds) < 0:
         parser.error("Frame counts and duration must be nonnegative")
     if args.watch_runtime:
         if args.trial or args.gate_frame or not args.output:
             parser.error("Watching requires an output directory and no individual trial or gate")
-        watch_reviews(args.watch_runtime, args.output, args.seconds, args.before, args.after)
+        watch_reviews(args.watch_runtime, args.output, args.seconds, args.before, args.after, args.rank_release)
         return
     if not args.trial:
         parser.error("A trial is required for replay")
@@ -151,7 +163,7 @@ def main():
     if args.gate_frame:
         gate = next(e for e in events if e["event"] == "visual_review" and e.get("frame") == args.gate_frame)
         output = args.output or root / f"review-{Path(args.gate_frame).stem}"
-        print(json.dumps(gate_packet(root, output, events, gate, args.before, args.after)))
+        print(json.dumps(gate_packet(root, output, events, gate, args.before, args.after, args.rank_release)))
         return
     start, stop = release_window(events)
     output = args.output or root / "review-release"

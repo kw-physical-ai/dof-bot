@@ -69,6 +69,8 @@ Run `review_frames.py RESULTS --wrist --output OUTPUT` to extract overhead frame
 
 Use `review_frames.py RESULTS --gate-frame FRAME.jpg --output OUTPUT` to replay any recorded visual gate. Use `--watch-runtime RUNTIME --output OUTPUT --seconds SECONDS` to stage the active gate while a trial is awaiting review. The packet contains the two exact gate photos and their hashes, measured joints, and the surrounding indexed frames. Placement packets include the full reported contact window. The watcher publishes the pending review in `latest.json` and issues no approvals.
 
+`--rank-release` adds review candidates from consecutive frames with new visible coverage inside the color sheet. The archived vinyl placement highlighted overhead frames 3994–3995. Two paper releases with occluded contact had no consistent pad-motion candidate, and a clipped reference pad was marked unavailable. The output identifies image changes for review. It supplies neither a first-contact coordinate nor a placement decision.
+
 When stopping at the descent or preclose review, the reviewer can set `clear_for_open_return: true` after checking the work area. The runner checks that the jaw is still open and the measured arm follows its recorded approach, then returns along the same waypoints in reverse order. A changed arm position, insufficient modeled clearance or an operator stop prevents the return. This restores the observation pose for the next trial after an approved open-grip abort.
 
 In a live high observation trial, the arm replayed 34 open-jaw waypoints and finished within one degree of its observation pose without starting descent. Replay also validated the return from a recorded low open approach and rejected a repeat after the wide closing stroke.
