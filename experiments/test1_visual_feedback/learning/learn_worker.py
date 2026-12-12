@@ -15,12 +15,19 @@ def append_reviewed_trials(runtime, dataset, records):
         if not events or events[-1]["event"] not in ("result", "stopped"):
             continue
         group = str(log.parent.relative_to(runtime))
-        for decision in events:
+        for index, decision in enumerate(events):
             if (decision["event"], decision.get("phase"), decision.get("action")) not in (
                 ("visual_decision", "lift", "proceed"), ("visual_decision", "lift", "stop")
             ):
                 continue
             frame = decision["frame"]
+            subsequent = events[index + 1:]
+            next_lift = next((i for i, event in enumerate(subsequent)
+                              if event["event"] == "visual_decision" and event.get("phase") == "lift"),
+                             len(subsequent))
+            if any(event.get("grasp_evidence_uncertain") is True for event in subsequent[:next_lift]):
+                records[:] = [row for row in records if (row[0], row[1]) != (group, frame)]
+                continue
             if (group, frame) in seen or Path(frame).name != frame:
                 continue
             lift = next((event for event in events if event.get("frame") == frame
@@ -60,26 +67,26 @@ def main():
     deadline = time.monotonic() + args.seconds
     labels = dataset / "reviewed.json"
     marker = Path("/tmp/test1_paper_live.stop")
-    last_count = None
+    last = None
     print(json.dumps({"event": "learning_started", "duration_seconds": args.seconds}), flush=True)
     while time.monotonic() < deadline:
         busy = subprocess.run(["pgrep", "-f", "[r]ule_sort.py"],
                               stdout=subprocess.DEVNULL, check=False).returncode != 1
         if marker.is_file() and not busy:
             records = json.loads(labels.read_text())
-            before = len(records)
+            before = records.copy()
             append_reviewed_trials(runtime, dataset, records)
-            if len(records) > before:
+            if records != before:
                 temporary = labels.with_suffix(".tmp")
                 temporary.write_text(json.dumps(records, indent=2) + "\n")
                 temporary.replace(labels)
-            if last_count != len(records):
+            if records != last:
                 subprocess.run([sys.executable, str(dataset / "prepare_grasp_data.py")], check=True)
                 subprocess.run([sys.executable, str(dataset / "train_visual_lift.py"),
                                 "--bundle", str(args.bundle), "--dataset", str(dataset),
                                 "--fallback-camera", str(dataset / "fallback-camera.json")], check=True)
-                last_count = len(records)
-                print(json.dumps({"event": "model_evaluated", "reviewed_attempts": last_count}), flush=True)
+                last = records
+                print(json.dumps({"event": "model_evaluated", "reviewed_attempts": len(last)}), flush=True)
         time.sleep(min(60, max(0, deadline - time.monotonic())))
     print(json.dumps({"event": "learning_finished"}), flush=True)
 
