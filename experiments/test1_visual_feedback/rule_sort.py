@@ -227,7 +227,7 @@ class RuleRunner(Runner):
             goal = self.ik(xyz + self.visual_shift, self.rig.read(), goal[5])
         return super().goto(goal, *args, **kwargs)
 
-    def grasp(self, name, pixel):
+    def grasp(self, name, pixel, pickup_xy=None):
         self.active_grasp = name
         self.jaw_authorized = False
         self.visual_shift = None
@@ -235,13 +235,17 @@ class RuleRunner(Runner):
         original_seeds = GRASP_HISTORY[name]
         if name == "paper":
             auto.CLOSED_TIP_MM = 12
+        elif name == "vinyl":
+            auto.CLOSED_TIP_MM = 6
+            self.log("grasp_strategy", material=name, target="lower_vinyl_knot",
+                     pixel=pixel, reviewed_pickup_xy=pickup_xy)
         elif name == "plastic":
             auto.CLOSED_TIP_MM = 24
             GRASP_HISTORY[name] = [[*pose[:4], BOTTLE_EXTERIOR_WRIST] for pose in original_seeds]
             self.log("grasp_strategy", material=name, target="neck_exterior",
                      wrist=BOTTLE_EXTERIOR_WRIST, pixel=pixel)
         try:
-            return super().grasp(name, pixel)
+            return super().grasp(name, pixel, xy_override=pickup_xy)
         finally:
             auto.CLOSED_TIP_MM = original_tip_height
             GRASP_HISTORY[name] = original_seeds
@@ -378,6 +382,11 @@ def plan(args):
     annotations = load(args.annotations)
     points = {name: runner.target_xyz(name, pixel, np.zeros(2))[0]
               for name, pixel in annotations["objects"].items()}
+    for name, xy in annotations.get("reviewed_pickup_xy", {}).items():
+        point = np.asarray(xy, dtype=float)
+        if name not in points or point.shape != (2,) or not np.isfinite(point).all():
+            raise Stop("The reviewed pickup must provide finite board-plane coordinates for a selected object")
+        points[name][:2] = point
     image = cv2.imread(str(args.before))
     if image is None:
         raise Stop("Plan image unreadable")
@@ -488,7 +497,27 @@ def release_pose(runner, material, pad, grip, opening):
     raise Stop("Placement review limit reached")
 
 
+def resume_vinyl_release(runner, spec):
+    pad = spec["pads"]["red"]
+    measured = runner.rig.read()
+    if measured[5] < GRIP["vinyl"]:
+        raise Stop("The measured jaw is no longer in the reviewed vinyl carry state")
+    runner.log("resume_verified_carry", material="vinyl", measured=measured)
+    opening = release_pose(runner, "vinyl", pad, measured[5], placement_poses("vinyl", measured[5])[-1][5])
+    video = record_release(runner, "vinyl", opening)
+    runner.home("vinyl_return")
+    _, saved = runner.frame("vinyl_after")
+    review = runner.visual_gate("placement", saved, material="vinyl", video=video, pad_px=pad)
+    confirmed = review["action"] == "proceed"
+    runner.log("verify", material="vinyl", after=saved, release_video=video, placement_confirmed=confirmed)
+    if not confirmed:
+        raise Stop("Vinyl first contact was not verified inside red")
+    runner.log("result", placed=["vinyl"], count=1)
+
+
 def execute(args, runner, reference, selected, spec):
+    if spec.get("resume_vinyl_release") is True:
+        return resume_vinyl_release(runner, spec)
     finished = []
     for name in selected:
         if time.monotonic() >= args.deadline:
@@ -500,7 +529,7 @@ def execute(args, runner, reference, selected, spec):
         if not same_patch(reference, before, pixel):
             raise Stop(f"{name}: the pickup scene or destination moved")
         runner.log("acquire", material=name, pixel=pixel, pad=pad, frame=frame)
-        _, grip, lift, held = runner.grasp(name, pixel)
+        _, grip, lift, held = runner.grasp(name, pixel, spec.get("reviewed_pickup_xy", {}).get(name))
         review = runner.visual_gate("lift", lift, material=name, jaw_resistance=bool(held))
         runner.log("grasp_verdict", material=name, frame=lift, confirmed=review["action"] == "proceed",
                    jaw_resistance=bool(held), reason=review.get("reason"))
@@ -585,7 +614,11 @@ def run(args):
             for name in selected:
                 if not same_patch(reference, before, spec["objects"][name]):
                     raise Stop(f"{name}: object changed since visual identification")
-                verify_pad(reference, before, COLORS[name], spec["pads"][COLORS[name]])
+                if spec.get("resume_vinyl_release") is True:
+                    if name != "vinyl" or not same_patch(reference, before, spec["visible_pad_corner"]):
+                        raise Stop("The held vinyl or the red pad changed during recovery")
+                else:
+                    verify_pad(reference, before, COLORS[name], spec["pads"][COLORS[name]])
             runner.log("start", joints=initial, ordered=selected, frame=frame)
             STOP.unlink()
             try:
