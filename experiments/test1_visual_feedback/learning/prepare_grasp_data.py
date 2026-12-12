@@ -55,14 +55,16 @@ def index_aborted_approaches():
             continue
         reviews = [event for event in events if event["event"] == "visual_decision"
                    and event.get("phase") == "preclose"]
-        descent_stop = next((event for event in reversed(events)
-                             if event["event"] == "visual_decision"
-                             and event.get("phase") == "descent"
-                             and event.get("action") == "stop"), None)
+        stop_phases = {"descent": "before_descent", "descent_midway": "descent_midway",
+                       "preclose": "before_close", "wide_close": "partial_close",
+                       "staged_close": "partial_close"}
+        review_stop = next((event for event in reversed(events)
+                            if event["event"] == "visual_decision" and event.get("action") == "stop"
+                            and event.get("phase") in stop_phases), None)
         fingers = [event for event in events if event["event"] == "fingers" and event.get("frames")]
-        if descent_stop:
-            frame = log.parent / descent_stop["frame"]
-            phase, reason = "before_descent", descent_stop.get("reason")
+        if review_stop:
+            frame = log.parent / review_stop["frame"]
+            phase, reason = stop_phases[review_stop["phase"]], review_stop.get("reason")
         elif reviews:
             review = reviews[-1]
             frame = log.parent / review["frame"]
@@ -76,9 +78,13 @@ def index_aborted_approaches():
             phase, reason = "hover_calibration", stopped.get("reason")
         else:
             continue
-        rows.append({"trial": str(log.parent.relative_to(RAW)),
-                     "phase": phase, "outcome": "approach_aborted",
-                     "frame": str(frame.relative_to(ROOT)), "sha256": sha(frame), "reason": reason})
+        row = {"trial": str(log.parent.relative_to(RAW)), "phase": phase, "outcome": "approach_aborted",
+               "frame": str(frame.relative_to(ROOT)), "sha256": sha(frame), "reason": reason}
+        wrist = log.parent / "wrist" / frame.name
+        if wrist.is_file():
+            row["wrist_frame"] = str(wrist.relative_to(ROOT))
+            row["wrist_sha256"] = sha(wrist)
+        rows.append(row)
     (ROOT / "aborted-approaches.json").write_text(json.dumps(rows, indent=2) + "\n")
     return len(rows)
 

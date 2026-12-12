@@ -10,11 +10,29 @@ import time
 
 def append_reviewed_trials(runtime, dataset, records):
     seen = {(row[0], row[1]) for row in records}
+    archived_approach = False
     for log in sorted(runtime.glob("rule-sort.*/results/log.jsonl")):
         events = [json.loads(line) for line in log.read_text().splitlines()]
         if not events or events[-1]["event"] not in ("result", "stopped"):
             continue
         group = str(log.parent.relative_to(runtime))
+        if events[-1]["event"] == "stopped" and not any(event["event"] == "grip" for event in events):
+            phases = {"descent", "descent_midway", "preclose", "wide_close", "staged_close"}
+            stop = next((event for event in reversed(events) if event["event"] == "visual_decision"
+                         and event.get("action") == "stop" and event.get("phase") in phases), None)
+            dest = dataset / "raw" / group
+            if stop is not None and not (dest / "log.jsonl").exists():
+                frame = stop["frame"]
+                overhead = log.parent / frame
+                wrist = log.parent / "wrist" / frame
+                if Path(frame).name == frame and overhead.is_file() and wrist.is_file():
+                    (dest / "wrist").mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(overhead, dest / frame)
+                    shutil.copyfile(wrist, dest / "wrist" / frame)
+                    temporary = dest / "log.jsonl.tmp"
+                    shutil.copyfile(log, temporary)
+                    temporary.replace(dest / "log.jsonl")
+                    archived_approach = True
         for index, decision in enumerate(events):
             if (decision["event"], decision.get("phase"), decision.get("action")) not in (
                 ("visual_decision", "lift", "proceed"), ("visual_decision", "lift", "stop")
@@ -55,6 +73,7 @@ def append_reviewed_trials(runtime, dataset, records):
                     (dest / "camera_fit.json").write_text(json.dumps(calibration))
             records.append([group, frame, held, placed])
             seen.add((group, frame))
+    return archived_approach
 
 
 def main():
@@ -75,13 +94,14 @@ def main():
         if marker.is_file() and not busy:
             records = json.loads(labels.read_text())
             before = records.copy()
-            append_reviewed_trials(runtime, dataset, records)
+            archived_approach = append_reviewed_trials(runtime, dataset, records)
             if records != before:
                 temporary = labels.with_suffix(".tmp")
                 temporary.write_text(json.dumps(records, indent=2) + "\n")
                 temporary.replace(labels)
-            if records != last:
+            if records != last or archived_approach:
                 subprocess.run([sys.executable, str(dataset / "prepare_grasp_data.py")], check=True)
+            if records != last:
                 subprocess.run([sys.executable, str(dataset / "train_visual_lift.py"),
                                 "--bundle", str(args.bundle), "--dataset", str(dataset),
                                 "--fallback-camera", str(dataset / "fallback-camera.json")], check=True)

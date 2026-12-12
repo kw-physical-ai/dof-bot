@@ -29,7 +29,9 @@ A later run stopped before descent after the overhead image showed that the bott
 
 After repositioning, a higher approach followed by a Cartesian descent kept the bottle in place through the approach. Two brief jaw-motion comparisons showed the fingertip sweep near the neck and guided lateral corrections. The final pinch still did not lift the bottle.
 
-`fit_bottle_fingertips.py` fits the midpoint of the fingertip meshes to the estimated 3D neck position, seeks similar fingertip heights and checks that the open links clear a modeled bottle envelope. It requires SciPy in addition to the field bundle's offline dependencies. The higher fitted route completed descent in the latest field check, but the lift still failed. Mesh clearance and a low numerical residual provide planning evidence.
+`fit_bottle_fingertips.py` fits the midpoint of the fingertip meshes to the estimated 3D neck position, seeks similar fingertip heights and checks that the open links clear a modeled bottle envelope. With `--neck-radius`, it also checks modeled contact on opposing sides below the rim and ranks candidates by the difference in their expected first-contact jaw angles. It requires SciPy in addition to the field bundle's offline dependencies.
+
+Two field trials used this contact check. The first reached the low observation pose with the jaws visibly displaced from their projections. The second used a locally reviewed image correction and reached the bottle with open jaws on either side. The initial wide stroke displaced the bottle and the trial stopped before the pinch. Both recordings remain available for approach evaluation. The fixed wrist camera clipped the pinch area in both cases.
 
 ## Vinyl knot field observations
 
@@ -38,6 +40,8 @@ The first raised-knot attempt aligned laterally but did not lift the film. The r
 Use `reviewed_pickup_xy` only for a point reviewed against the current scene. Automatic plan generation includes that point when calculating the hover and route. The `resume_vinyl_release` plan is for an interrupted carry with the film still visibly held. It also requires the measured starting position, a fresh reference image, and an unobstructed red-pad corner for preflight.
 
 Set `workspace_polygon_px` to the surveyed pickup area in the current reference image. Set `workspace_radius_mm` to also limit pickups relative to the calibration's `radial_origin_xy_mm`. The plan records excluded materials and their reasons in `skipped`, then ranks routes for the remaining materials by XY travel. A plan with an empty `routes` list cannot start a hardware trial.
+
+For an elevated pickup target, add the matching surveyed board-contact point to `workspace_footprint_pixels`. The planner uses this point for the image polygon check and checks calibrated reach and hover using the pickup target.
 
 To test a random physical relocation, add a `relocation_seed` and the image rectangle `empty_relocation_bounds` to the annotations. The planner samples reachable positions inside that rectangle. Use `avoid_relocation_pixels` to keep the new placement at least 35 pixels from recent ones. The field runner checks the reviewed scene, requires a confirmed lift, preserves wrist rotation while raising, and confirms the object is still held before turning. It records release and a separate relocation decision. A relocation supplies a new pickup for the next sorting trial. It contributes zero scored transfers to the color pads.
 
@@ -50,6 +54,8 @@ Keep field recordings under `learning/raw` and review labels in `learning/review
 The latest offline paper evaluation covered 16 examples across 14 trial groups. The image model got 12 right and the jaw-resistance rule got 16 right on this dataset. The field runner still requires a visual lift decision. Raw recordings and field configuration stay in the field bundle.
 
 `learn_worker.py` runs beside the archived labels and training scripts inside a separate directory under the Pi Test1 runtime root. Give it a run duration and a verified bundle path. It imports explicit lift decisions from completed trials while the robot is stopped, preserving prior review labels. When new labels are available it rebuilds the index and runs the offline evaluation. The resulting model stays in the worker directory.
+
+When a visual check stops the trial before a completed grip, the worker archives the overhead and wrist pair at that check and indexes the approach outcome. These frames feed approach evaluation separately from the lift labels.
 
 An initially positive lift can be marked `grasp_evidence_uncertain` at a later review in the same attempt. The learner excludes that lift and withdraws its provisional label if it was already collected. This matters when a thin piece of vinyl appears to rise against the jaws but a small base-only movement reveals that the piece stayed on the board.
 

@@ -17,8 +17,11 @@ def main():
     parser.add_argument("--rim", required=True, nargs=2, type=float)
     parser.add_argument("--rim-height", type=float, default=62.)
     parser.add_argument("--neck-depth", type=float, default=4.)
+    parser.add_argument("--neck-radius", type=float, help="Measured outside radius at the pinch height, in mm")
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
+    if args.neck_radius is not None and (not math.isfinite(args.neck_radius) or args.neck_radius <= 0):
+        parser.error("--neck-radius requires a finite positive value")
     modules = args.bundle / "school_pdf" if (args.bundle / "school_pdf").is_dir() else args.bundle
     sys.path[:0] = [str(modules.resolve()), str(args.bundle.resolve())]
     from test1_auto import FINGER_LINKS, Runner, finger_points
@@ -95,6 +98,31 @@ def main():
             samples.extend(np.linspace(first, second, count + 1))
         return min(bottle_gap(pose) for pose in samples)
 
+    def neck_contacts(open_pose):
+        # A centered pair of fingertip links can still touch one side much earlier.
+        contacts = {}
+        for jaw in range(open_pose[5], 176):
+            mesh = finger_points(runner.arm, [*open_pose[:5], jaw])
+            for name in ("Rlink2_Link", "Llink2_Link"):
+                if name in contacts:
+                    continue
+                points = mesh[slices[name]]
+                band = points[(points[:, 2] >= neck[2] - 8) & (points[:, 2] <= axis[2] - 1)]
+                if not len(band):
+                    continue
+                radial = band[:, :2] - axis[:2]
+                distance = np.linalg.norm(radial, axis=1)
+                index = distance.argmin()
+                if 0 < distance[index] <= args.neck_radius:
+                    contacts[name] = jaw, radial[index] / distance[index]
+            if len(contacts) == 2:
+                right_jaw, right_side = contacts["Rlink2_Link"]
+                left_jaw, left_side = contacts["Llink2_Link"]
+                return {"right_jaw_deg": right_jaw, "left_jaw_deg": left_jaw,
+                        "separation_deg": round(math.degrees(math.acos(float(np.clip(
+                            right_side @ left_side, -1, 1)))), 1)}
+        return None
+
 
     results = []
     unfiltered = []
@@ -124,13 +152,22 @@ def main():
                     if bottle_clearance < 3:
                         continue
                     tips = fingertips(pose, jaw)
-                    results.append({"target_mm": neck.round(1).tolist(), "model_jaw_deg":jaw,
-                                    "center_error_mm": round(err,2), "tip_height_difference_mm": round(float(abs(tips[0,2]-tips[1,2])),2),
-                                    "transit_clearance_mm":round(transit,1), "descent_clearance_mm":round(descent,1),"bottle_clearance_mm":round(bottle_clearance,1),
-                                    "route":route})
+                    candidate = {"target_mm": neck.round(1).tolist(), "model_jaw_deg":jaw,
+                                 "center_error_mm": round(err,2), "tip_height_difference_mm": round(float(abs(tips[0,2]-tips[1,2])),2),
+                                 "transit_clearance_mm":round(transit,1), "descent_clearance_mm":round(descent,1),"bottle_clearance_mm":round(bottle_clearance,1),
+                                 "route":route}
+                    if args.neck_radius is not None:
+                        contact = neck_contacts(route[-1])
+                        if contact is None or contact["separation_deg"] < 120:
+                            continue
+                        candidate["modeled_neck_contact"] = contact
+                    results.append(candidate)
                 except ValueError:
                     continue
     results.sort(key=lambda r:(r["center_error_mm"]+r["tip_height_difference_mm"],-r["transit_clearance_mm"]))
+    if args.neck_radius is not None:
+        results.sort(key=lambda r: abs(r["modeled_neck_contact"]["right_jaw_deg"]
+                                       - r["modeled_neck_contact"]["left_jaw_deg"]))
     args.output.write_text(json.dumps(results,indent=2)+"\n")
     print("axis",axis.round(1),"candidates",len(results),"tested",len(unfiltered), "best gap",max(unfiltered, default=None))
     for result in results[:3]:

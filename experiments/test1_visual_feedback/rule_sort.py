@@ -435,6 +435,7 @@ def plan(args):
                 or not np.isfinite(polygon).all() or cv2.contourArea(polygon) == 0):
             raise Stop("A workspace polygon requires at least three finite points enclosing an area")
     known_pads = annotations.get("known_pad_pixels")
+    footprints = annotations.get("workspace_footprint_pixels", {})
     points, pads, pad_pixels, hover, skipped = {}, {}, {}, {}, {}
     height, width = image.shape[:2]
     for name, pickup in objects.items():
@@ -442,8 +443,12 @@ def plan(args):
         try:
             if not (15 <= pickup[0] < width - 15 and 15 <= pickup[1] < height - 15):
                 raise Stop("pickup is outside the observable image area")
-            if polygon is not None and cv2.pointPolygonTest(polygon, tuple(pickup), False) < 0:
-                raise Stop("pickup is outside the surveyed board polygon")
+            if polygon is not None:
+                # An elevated target such as a bottle rim can appear beyond the board edge.
+                footprint = np.asarray(footprints.get(name, pickup), dtype=float)
+                if (footprint.shape != (2,) or not np.isfinite(footprint).all()
+                        or cv2.pointPolygonTest(polygon, tuple(footprint), False) < 0):
+                    raise Stop("pickup footprint is outside the surveyed board polygon")
             point = runner.target_xyz(name, pickup, np.zeros(2))[0]
             if name in overrides:
                 point[:2] = overrides[name]
