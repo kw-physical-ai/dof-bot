@@ -112,6 +112,29 @@ def paper_lift_evidence(before, after, pickup, jaw_resistance, commanded, elevat
     return result
 
 
+def reverse_open_path(trace, current, finger_gap):
+    if not trace or current[5] > APPROACH_JAW + 2:
+        raise Stop("Open-grip return requires recorded movement with the jaw still open")
+    if max(abs(a-b) for a, b in zip(trace[-1][:5], current[:5])) > 2:
+        raise Stop("The arm moved away from the recorded approach")
+    path = []
+    previous = current
+    targets = [[*saved[:5], current[5]] for saved in reversed(trace)]
+    if trace[0][5] > APPROACH_JAW + 2:
+        raise Stop("The original start pose did not have an open jaw")
+    targets.append(list(trace[0]))
+    for target in targets:
+        if previous == target:
+            continue
+        span = int(max(abs(a-b) for a, b in zip(previous, target)))
+        joint_span = max(abs(a-b) for a, b in zip(previous[:5], target[:5]))
+        if joint_span > 8 or min(finger_gap(q) for q in np.linspace(previous, target, span + 1)) < 6:
+            raise Stop("A recorded approach segment no longer meets the return clearance")
+        path.append(target)
+        previous = target
+    return path
+
+
 class FrameStream:
     """Own the CSI camera for the trial and index every decoded frame."""
     def __init__(self, out, reference, pickup, pad, wrist=False):
@@ -250,6 +273,7 @@ class RuleRunner(Runner):
     active_pickup = None
     jaw_authorized = False
     visual_shift = None
+    open_trace = None
 
     def visual_gate(self, phase, frame, *, stopped=False, **context):
         review = self.out / f"review-{frame}.json"
@@ -265,6 +289,9 @@ class RuleRunner(Runner):
                 decision = load(review)
                 if decision.get("action") in {"proceed", "adjust", "stop"}:
                     self.log("visual_decision", phase=phase, frame=frame, **decision)
+                    if (phase in {"descent", "preclose"} and decision["action"] == "stop"
+                            and decision.get("clear_for_open_return") is True):
+                        self.return_open_grip()
                     return decision
             time.sleep(.25)
         if stopped:
@@ -272,6 +299,18 @@ class RuleRunner(Runner):
                 raise Stop(f"{phase}: visual review timed out")
             raise Stop(f"{phase}: the stop marker changed during visual review")
         raise Stop(f"{phase}: no visual decision before stop or timeout")
+
+    def return_open_grip(self):
+        if STOP.exists() or self.jaw_authorized:
+            raise Stop("Open-grip return must begin before closing and with motion still enabled")
+        path = reverse_open_path(self.open_trace, self.rig.read(), self.finger_gap)
+        self.open_trace = None
+        self.log("open_return_start", waypoints=len(path))
+        for target in path:
+            measured = self.write(target, 330)
+            if max(abs(a-b) for a, b in zip(target, measured)) > 3:
+                raise Stop("The arm did not follow its recorded open-grip return")
+        self.log("open_return_complete", measured=self.rig.read())
 
     def confirm_close(self, target):
         material = self.active_grasp
@@ -400,6 +439,15 @@ class RuleRunner(Runner):
         self.log("command", target=target, duration_ms=ms)
         measured = super().write(target, ms)
         self.log("feedback", measured=measured)
+        if self.open_trace is not None:
+            previous = self.open_trace[-1]
+            body_delta = max(abs(a-b) for a, b in zip(measured[:5], previous[:5]))
+            if body_delta > 1:
+                if (max(target[5], measured[5]) > APPROACH_JAW + 2
+                        or max(abs(a-b) for a, b in zip(target[:5], measured[:5])) > 3):
+                    self.open_trace = None
+                else:
+                    self.open_trace.append(measured)
         return measured
 
     def descend_joints(self, q_from, q_to, **kwargs):
@@ -1002,6 +1050,7 @@ def run(args):
                 else:
                     verify_pad(before, current, COLORS[name], spec["pads"][COLORS[name]])
             runner.log("start", joints=initial, ordered=selected, frame=frame)
+            runner.open_trace = [initial]
             STOP.unlink()
             try:
                 execute(args, runner, reference, selected, spec)
