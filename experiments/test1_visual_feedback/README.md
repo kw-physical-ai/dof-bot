@@ -45,6 +45,8 @@ The latest offline paper evaluation covered 16 examples across 14 trial groups. 
 
 `learn_worker.py` runs beside the archived labels and training scripts inside a separate directory under the Pi Test1 runtime root. Give it a run duration and a verified bundle path. It imports explicit lift decisions from completed trials while the robot is stopped, preserving prior review labels. When new labels are available it rebuilds the index and runs the offline evaluation. The resulting model stays in the worker directory.
 
+`material_worker.py` can read that worker's updated index and evaluate each material once both lift outcomes have sufficient independent trials. After the real vinyl relocation and subsequent red-pad transfer, the vinyl image model and jaw rule each scored 6/8. The image sequences also documented two actual lifts without jaw resistance strong enough for the existing rule.
+
 `replay_motion.py` scans the indexed overhead and wrist recordings in a Test1 runtime directory. For each review window it reports the frame numbers with the largest image changes. These are the first frames to inspect for displacement or separation. Arm movement and occlusion can also change the image, so the scores are review cues.
 
 ## Compare candidates without moving the arm

@@ -44,6 +44,8 @@ def main():
     parser.add_argument("--bundle", type=Path, default=ROOT.parent.parent)
     parser.add_argument("--dataset", type=Path, default=ROOT)
     parser.add_argument("--fallback-camera", type=Path)
+    parser.add_argument("--material", choices=("paper", "vinyl", "plastic"), default="paper")
+    parser.add_argument("--output-dir", type=Path)
     args = parser.parse_args()
     bundle = args.bundle.resolve()
     modules = bundle / "school_pdf" if (bundle / "school_pdf").is_dir() else bundle
@@ -51,11 +53,13 @@ def main():
     from test1_auto import JawClampedArm, project
 
     root = args.dataset.resolve()
+    output = args.output_dir.resolve() if args.output_dir else root
+    output.mkdir(parents=True, exist_ok=True)
     fallback = args.fallback_camera or bundle / "trials/field_20261212_133601/camera_fit2.json"
     camera = json.loads(fallback.read_text()) if fallback.is_file() else None
     arm = JawClampedArm(modules / "vendor_hulls.json")
     rows = [json.loads(line) for line in (root / "grasp-index.jsonl").read_text().splitlines()]
-    rows = [r for r in rows if r["material"] == "paper"]
+    rows = [r for r in rows if r["material"] == args.material]
     outcomes = np.array([r["visually_lifted"] for r in rows])
     groups = np.array([r["trial"] for r in rows])
     for label in (False, True):
@@ -68,13 +72,14 @@ def main():
         measured = predict(features[mask], fit(features[~mask], outcomes[~mask]))
         folds.extend({"trial": group, "lifted": bool(target), "prediction": bool(pred)}
                      for target, pred in zip(outcomes[mask], measured))
-    np.savez_compressed(root / "paper-visual-lift-pilot.npz", prototypes=fit(features, outcomes))
-    result = {"scope": "paper only; experimental offline lift confirmation",
+    np.savez_compressed(output / f"{args.material}-visual-lift-pilot.npz", prototypes=fit(features, outcomes))
+    result = {"scope": f"{args.material} only; experimental offline lift confirmation",
               "n": len(folds), "trial_groups": len(set(groups)),
               "image_model_correct": sum(r["lifted"] == r["prediction"] for r in folds),
               "jaw_rule_correct": sum(r["visually_lifted"] == r["grip_resistance"] for r in rows),
               "predictions": folds}
-    (root / "visual-lift-evaluation.json").write_text(json.dumps(result, indent=2) + "\n")
+    report_name = "visual-lift-evaluation.json" if args.material == "paper" else f"{args.material}-lift-evaluation.json"
+    (output / report_name).write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps({k:v for k,v in result.items() if k != "predictions"}))
 
 
