@@ -21,6 +21,10 @@ A preclose `proceed` decision for the bottle also requires `"exterior_sides_conf
 
 Two field attempts targeted the outside of the bottle neck. The first ended while waiting for a preclose decision. In the second, two lateral corrections brought the upper finger across the shoulder. The other finger remained obscured in the overhead view, and the wrist view clipped the neck at its lower edge. The run stopped before closing and the arm returned home. These attempts provide alignment evidence. A previous lip-targeted trial recorded the bottle shifting on the board while the jaws closed with no clear resistance or lift.
 
+Later supervised neck and body attempts paused after an initial jaw stroke. One trial showed 3° of resistance during the initial stroke and only 1° after tightening. The bottle remained on the board. The runner now records the initial and final readings, and presents the final reading at the visual lift gate.
+
+`estimate_bottle_height.py` uses a paired overhead and wrist frame with four visible blue-pad corners. It estimates the wrist view against the calibrated board and reports the range of rim heights consistent with the annotated pixels. One field pair yielded a median of about 62 mm above the board, with an approximate 10th–90th percentile range of 56–66 mm across the sampled assumptions. A subsequent higher exterior approach still did not lift the bottle. The height estimate remains experimental.
+
 ## Vinyl knot field observations
 
 The first raised-knot attempt aligned laterally but did not lift the film. The retry reused the supervised board-plane adjustment in a fresh scene, descended farther, and passed the two-camera lift check. The modeled clearance at full closure was 8.9 mm in that retry. The reviewer corrected the red-pad approach twice. After a review timeout, the vinyl was still held above the pad. The release resumed from a freshly checked pose. The operator confirmed first contact inside red. The camera sequence showed the film springing toward the right edge after separation and did not resolve the contact point.

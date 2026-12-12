@@ -138,6 +138,10 @@ class FrameStream:
 
 class RuleRunner(Runner):
     def log(self, event, **data):
+        if event == "grip":
+            data["resisted_on_first_contact"] = data["resisted"]
+            data["resisted"] = abs(data["commanded"] - data["measured"][5]) >= 3
+            self.final_grip_resistance = data["resisted"]
         if hasattr(self, "stream"):
             self.stream.phase = f"{event}:{data.get('phase', data.get('tag', ''))}"
             data["camera_frame"] = self.stream.index
@@ -231,6 +235,7 @@ class RuleRunner(Runner):
         self.active_grasp = name
         self.jaw_authorized = False
         self.visual_shift = None
+        self.final_grip_resistance = False
         original_tip_height = auto.CLOSED_TIP_MM
         original_seeds = GRASP_HISTORY[name]
         if name == "paper":
@@ -245,7 +250,8 @@ class RuleRunner(Runner):
             self.log("grasp_strategy", material=name, target="neck_exterior",
                      wrist=BOTTLE_EXTERIOR_WRIST, pixel=pixel)
         try:
-            return super().grasp(name, pixel, xy_override=pickup_xy)
+            measured, grip, lift, _ = super().grasp(name, pixel, xy_override=pickup_xy)
+            return measured, grip, lift, self.final_grip_resistance
         finally:
             auto.CLOSED_TIP_MM = original_tip_height
             GRASP_HISTORY[name] = original_seeds
