@@ -11,11 +11,27 @@ import time
 
 import cv2
 
-from rule_sort import Rig, STOP, Stop, load, plan, verify_pad
+from rule_sort import Rig, STOP, Stop, load, plan, valid_scene_pixel, verify_pad
 from track_scene import image_features, locate
 
 
-def observe(args, first, second, joints, scratch):
+def last_relocations(folders):
+    updates = {}
+    for folder in folders:
+        try:
+            events = [json.loads(line) for line in (folder / "log.jsonl").read_text().splitlines()]
+        except (OSError, ValueError):
+            continue
+        if not events or events[-1]["event"] != "result":
+            continue
+        finished = events[-1].get("relocated", ())
+        for event in events:
+            if event["event"] == "relocation_result" and event.get("confirmed") is True and event.get("material") in finished:
+                updates[event["material"]] = (folder, event)
+    return updates
+
+
+def observe(args, first, second, joints, scratch, updates=None):
     base = load(args.annotations)
     reference = cv2.imread(str(args.reference))
     images = [cv2.imread(str(path)) for path in (first, second)]
@@ -43,21 +59,47 @@ def observe(args, first, second, joints, scratch):
     tracks = {}
     for name, pickup in base["objects"].items():
         patch = 12 if name == "plastic" else 16
-        hits = [locate(reference_features, scene, pickup, pickup, patch, 45) for scene in scenes]
+        features = reference_features
+        footprint = registered.get(name)
+        override = overrides.get(name)
+        if updates and name in updates:
+            folder, event = updates[name]
+            pickup, footprint, override = event.get("next_pickup_px"), event.get("next_footprint_px"), None
+            after = event.get("after", "")
+            destination = event.get("expected_px")
+            if (not valid_scene_pixel(pickup) or not valid_scene_pixel(destination)
+                    or math.dist(pickup, destination) > 40 or not after or Path(after).name != after):
+                tracks[name] = {"status": "relocated_pickup_requires_review"}
+                continue
+            path = folder / after
+            if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != event.get("frame_sha256"):
+                tracks[name] = {"status": "relocation_frame_unavailable"}
+                continue
+            if (name == "plastic" or name in registered) and not valid_scene_pixel(footprint):
+                tracks[name] = {"status": "relocated_footprint_requires_review"}
+                continue
+            if not valid_scene_pixel(footprint):
+                footprint = None
+            features = image_features(path)
+            if features.shape != reference_features.shape:
+                tracks[name] = {"status": "relocation_frame_unavailable"}
+                continue
+        pickup = [round(v) for v in pickup]
+        hits = [locate(features, scene, pickup, pickup, patch, 45) for scene in scenes]
         tracks[name] = hits[-1].copy()
         if any(hit["status"] != "tracked" for hit in hits) or math.dist(*(h["pixel"] for h in hits)) > 3:
             tracks[name]["status"] = "unconfirmed"
             continue
         pixel = hits[-1]["pixel"]
         shift = math.dist(pixel, pickup)
-        if (name in overrides and shift > 3) or (name in registered and shift > 12):
+        if (override is not None and shift > 3) or (footprint is not None and shift > 12):
             tracks[name]["status"] = "pickup_calibration_requires_review"
             continue
-        if name in overrides:
-            annotations["reviewed_pickup_xy"][name] = overrides[name]
-        if name in registered:
+        if override is not None:
+            annotations["reviewed_pickup_xy"][name] = override
+        if footprint is not None:
             annotations["workspace_footprint_pixels"][name] = [foot + now - old for foot, now, old in
-                                                               zip(registered[name], pixel, pickup)]
+                                                               zip(footprint, pixel, pickup)]
         annotations["objects"][name] = pixel
 
     objects = annotations["objects"]
@@ -112,6 +154,8 @@ def main():
     for name in ("reference", "annotations", "camera", "canvas-map", "out"):
         parser.add_argument(f"--{name}", required=True, type=Path)
     parser.add_argument("--frames", nargs=2, type=Path)
+    parser.add_argument("--relocation", action="append", type=Path, default=[])
+    parser.add_argument("--relocation-root", type=Path)
     parser.add_argument("--seconds", type=int, default=0)
     parser.add_argument("--interval", type=int, default=20)
     args = parser.parse_args()
@@ -127,7 +171,13 @@ def main():
             try:
                 expected = load(args.annotations)["start_joints"]
                 first, second, joints = (*args.frames, expected) if args.frames else capture_pair(scratch, expected)
-                result = observe(args, first, second, joints, scratch)
+                folders = args.relocation[:]
+                if args.relocation_root:
+                    registered_at = max(args.reference.stat().st_mtime, args.annotations.stat().st_mtime)
+                    logs = [(path.stat().st_mtime, path.parent)
+                            for path in args.relocation_root.glob("rule-sort.*/results/log.jsonl")]
+                    folders.extend(folder for modified, folder in sorted(logs) if modified >= registered_at)
+                result = observe(args, first, second, joints, scratch, last_relocations(folders))
                 frame = second
             except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:
                 result = {"status": "scene_unavailable", "reason": str(error)}

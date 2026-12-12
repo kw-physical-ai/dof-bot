@@ -28,6 +28,12 @@ GRIP = {"paper": 117, "vinyl": 160, "plastic": 124}
 BOTTLE_EXTERIOR_WRIST = 65
 
 
+def valid_scene_pixel(point):
+    return (isinstance(point, list) and len(point) == 2
+            and all(type(v) in (int, float) and math.isfinite(v) for v in point)
+            and 16 <= point[0] < 624 and 16 <= point[1] < 464)
+
+
 def bottle_rim_shift(reference, current, pixel):
     """Return a displacement only when two patch sizes agree on the observed rim."""
     x, y = (round(v) for v in pixel)
@@ -760,7 +766,15 @@ def execute(args, runner, reference, selected, spec):
             _, saved = runner.frame(f"{name}_relocated")
             review = runner.visual_gate("relocation", saved, material=name, video="frames.mjpeg", destination_px=point)
             confirmed = review["action"] == "proceed"
-            runner.log("relocation_result", material=name, after=saved, expected_px=point, confirmed=confirmed)
+            pickup = review.get("next_pickup_px")
+            footprint = review.get("next_footprint_px")
+            if not valid_scene_pixel(pickup) or math.dist(pickup, point) > 40:
+                pickup = None
+            if not valid_scene_pixel(footprint) or pickup is None or math.dist(pickup, footprint) > 80:
+                footprint = None
+            runner.log("relocation_result", material=name, after=saved, expected_px=point, confirmed=confirmed,
+                       next_pickup_px=pickup if confirmed else None, next_footprint_px=footprint if confirmed else None,
+                       frame_sha256=hashlib.sha256((runner.out / saved).read_bytes()).hexdigest())
             if not confirmed:
                 raise Stop("The random relocation could not be verified")
             runner.log("result", placed=[], count=0, relocated=[name])
