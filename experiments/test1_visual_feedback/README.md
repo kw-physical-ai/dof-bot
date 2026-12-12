@@ -41,7 +41,7 @@ Set `workspace_polygon_px` to the surveyed pickup area in the current reference 
 
 To test a random physical relocation, add a `relocation_seed` and the image rectangle `empty_relocation_bounds` to the annotations. The planner samples reachable positions inside that rectangle. Use `avoid_relocation_pixels` to keep the new placement at least 35 pixels from recent ones. The field runner checks the reviewed scene, requires a confirmed lift, preserves wrist rotation while raising, and confirms the object is still held before turning. It records release and a separate relocation decision. A relocation supplies a new pickup for the next sorting trial. It contributes zero scored transfers to the color pads.
 
-The vinyl completed one physical relocation and subsequent red-pad sort, with first contact confirmed on video. Later attempts successfully lifted it from red but lost it while raising. Preserving wrist rotation did not prevent that loss. The mid-carry check caught the slip and stopped the trial before movement to the new location.
+The vinyl completed one physical relocation and subsequent red-pad sort, with first contact confirmed on video. Later attempts from red looked promising at the initial lift gate and failed the carry check. Preserving wrist rotation still led to a failed carry. A base-only turn exposed another case where the vinyl stayed on the board.
 
 ## Evaluate offline
 
@@ -56,6 +56,8 @@ An initially positive lift can be marked `grasp_evidence_uncertain` at a later r
 `material_worker.py` can read that worker's updated index and evaluate each material once both lift outcomes have sufficient independent trials. After the real vinyl relocation and subsequent red-pad transfer, the vinyl image model and jaw rule each scored 6/8. The image sequences also documented two actual lifts without jaw resistance strong enough for the existing rule.
 
 `replay_motion.py` scans the indexed overhead and wrist recordings in a Test1 runtime directory. For each review window it reports the frame numbers with the largest image changes. These are the first frames to inspect for displacement or separation. Arm movement and occlusion can also change the image, so the scores are review cues.
+
+Review of paired overhead and wrist frames after movement confirmed retention in two vinyl trials and failure to retain in three. On the same five trials, a 29-pixel pickup template with a 14-pixel search margin had peak normalized correlations of -0.106 and 0.381 for retained vinyl and 0.505 to 0.966 for failed retention. Wider templates overlapped. All three failures started near the red pad, so these observations support further review of the pickup point during carry and leave the automatic gate unvalidated.
 
 ## Compare candidates without moving the arm
 
