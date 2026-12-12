@@ -724,7 +724,7 @@ def plan(args, can_land=None):
         points[name] = point
         hover[name] = hover_pose
     start_xyz = runner.arm.measure(annotations["start_joints"])["gripping_point_mm"]
-    relocation = None
+    relocations = []
     if relocating:
         candidates = []
         for name, point in list(points.items()):
@@ -738,10 +738,11 @@ def plan(args, can_land=None):
                 continue
             travel = math.dist(start_xyz[:2], point[:2]) + math.dist(point[:2], landing["xy"])
             candidates.append((travel, name, landing))
-        routes = []
-        if candidates:
-            travel, name, relocation = min(candidates)
-            routes = [{"distance_mm": round(travel, 1), "order": (name,)}]
+        relocations = [
+            {"route": {"distance_mm": round(travel, 1), "order": (name,)}, "landing": landing}
+            for travel, name, landing in sorted(candidates)
+        ]
+        routes = [relocations[0]["route"]] if relocations else []
     else:
         routes = route(start_xyz[:2], {k: v[:2] for k, v in points.items()}, pads) if points else []
     result = {
@@ -751,8 +752,9 @@ def plan(args, can_land=None):
         "routes": routes,
         "hover": hover, "skipped": skipped,
     }
-    if relocation is not None:
-        result["relocation"] = relocation
+    if relocations:
+        result["relocation"] = relocations[0]["landing"]
+        result["relocation_options"] = relocations
     return result
 
 

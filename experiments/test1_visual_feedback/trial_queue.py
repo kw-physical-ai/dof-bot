@@ -16,11 +16,16 @@ def completed_attempts(runtime):
             continue
         if not events or events[-1]["event"] not in ("result", "stopped"):
             continue
+        finished = events[-1]
         acquired = next((row for row in events if row["event"] == "acquire"), None)
         if acquired is None:
+            preflight = next((row for row in events if row["event"] == "visual_review"
+                              and row.get("phase") == "prestart"), None)
+            if preflight and finished.get("reason") == "prestart: visual review timed out":
+                attempts.append({"material": preflight["material"], "pixel": preflight["pickup_px"],
+                                 "outcome": "preflight_timeout", "time": log.stat().st_mtime})
             continue
         material = acquired["material"]
-        finished = events[-1]
         outcome = "stopped"
         landing = None
         if material in finished.get("relocated", ()):
@@ -54,8 +59,14 @@ def next_trial(observation, attempts, maximum=2):
     for material, pixel in sort["objects"].items():
         history = [a for a in attempts if a["material"] == material]
         same_site = [a for a in history if math.dist(a["pixel"], pixel) <= 12]
-        last_good = max((i for i, a in enumerate(same_site) if a["outcome"] != "stopped"), default=-1)
-        if len(same_site[last_good+1:]) >= maximum:
+        latest = max((i for i, a in enumerate(same_site)
+                      if a["outcome"] in {"placed", "relocated"}), default=-1)
+        since_success = same_site[latest+1:]
+        if sum(a["outcome"] == "preflight_timeout" and math.dist(a["pixel"], pixel) <= 8
+               for a in since_success) >= maximum:
+            deferred[material] = "prestart_reviews_expired"
+            continue
+        if sum(a["outcome"] == "stopped" for a in since_success) >= maximum:
             deferred[material] = "failed_pickup_site"
             continue
         origin = observation.get("tracks", {}).get(material, {}).get("pickup_origin")
@@ -66,7 +77,7 @@ def next_trial(observation, attempts, maximum=2):
             sorted_sites.add(material)
             relocation_choices.add(material)
             continue
-        last_success = next((a for a in reversed(history) if a["outcome"] != "stopped"), None)
+        last_success = next((a for a in reversed(history) if a["outcome"] in {"placed", "relocated"}), None)
         if last_success and last_success["landing"] and math.dist(last_success["landing"], pixel) <= 30:
             if last_success["outcome"] == "relocated":
                 sort_choices.add(material)
@@ -80,10 +91,17 @@ def next_trial(observation, attempts, maximum=2):
                     "plan": dict(sort, routes=[route]), "deferred": deferred}
     relocation = observation.get("relocation_plan")
     if relocation and relocation.get("relocation") and relocation["routes"]:
-        material = relocation["routes"][0]["order"][0]
-        if material in relocation_choices:
-            return {"status": "ready", "action": "relocate", "material": material, "plan": relocation,
-                    "deferred": deferred}
+        options = relocation.get("relocation_options") or [
+            {"route": relocation["routes"][0], "landing": relocation["relocation"]}
+        ]
+        for option in options:
+            route = option["route"]
+            material = route["order"][0]
+            if material in relocation_choices:
+                chosen = dict(relocation, routes=[route], relocation=option["landing"])
+                chosen.pop("relocation_options", None)
+                return {"status": "ready", "action": "relocate", "material": material,
+                        "plan": chosen, "deferred": deferred}
     for route in sort["routes"]:
         material = route["order"][0]
         if material in relocation_choices and material not in sorted_sites:
