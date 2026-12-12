@@ -18,6 +18,20 @@ def append_reviewed_trials(runtime, dataset, records):
             continue
         group = str(log.parent.relative_to(runtime))
         for event in events:
+            if event["event"] == "carry_guard":
+                frame = event["frame"]
+                overhead = log.parent / frame
+                wrist = log.parent / "wrist" / frame
+                archive = dataset / "carry" / group
+                metadata = archive / (Path(frame).stem + ".json")
+                if (Path(frame).name == frame and not metadata.exists()
+                        and overhead.is_file() and wrist.is_file()):
+                    (archive / "wrist").mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(overhead, archive / frame)
+                    shutil.copyfile(wrist, archive / "wrist" / frame)
+                    temporary = metadata.with_suffix(".tmp")
+                    temporary.write_text(json.dumps(dict(event, decision_source="automatic_guard"), indent=2) + "\n")
+                    temporary.replace(metadata)
             receipt = event.get("first_contact")
             if event["event"] != "verify" or event.get("placement_confirmed") is not True or not receipt:
                 continue

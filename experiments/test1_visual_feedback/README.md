@@ -79,6 +79,8 @@ An initially positive lift can be marked `grasp_evidence_uncertain` at a later r
 
 Review of paired overhead and wrist frames after movement confirmed retention in two vinyl trials and failure to retain in three. On the same five trials, a 29-pixel pickup template with a 14-pixel search margin had peak normalized correlations of -0.106 and 0.381 for retained vinyl and 0.505 to 0.966 for failed retention. Wider templates overlapped. All three failures started near the red pad, so these observations support further review of the pickup point during carry and leave the automatic gate unvalidated.
 
+Before a distant vinyl release, the runner compares three new overhead frames to the original source at two image scales. It withholds release when the same visible source patch persists, and still requires visual review of retention when evidence is inconclusive. On five archived sequences, this stricter check flagged one of three failed carries and neither successful carry. The learner keeps the paired guard images separately from the initial lift labels.
+
 ## Compare candidates without moving the arm
 
 `check_paths.py` compares wrist angles, pitch, grasp height and approach height for the bottle using the calibrated arm model. It checks the approach, vertical descent and full jaw closure. It also calculates clearance for a range of release heights at previously recorded paper poses. Supply a field bundle and its camera fit and board map. Run the checker with one or more annotated `--pickup` pixels and optional measured `--paper-pose` joint vectors. The report checks modeled clearance. Grasp and placement still require physical observation.

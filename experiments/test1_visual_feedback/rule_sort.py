@@ -55,6 +55,37 @@ def bottle_rim_shift(reference, current, pixel):
     return np.mean(shifts, axis=0)
 
 
+def vinyl_source_scores(reference, current, pixel):
+    """Compare the previously reviewed vinyl patch only at its original pickup."""
+    x, y = (round(v) for v in pixel)
+    margin = 4
+    results = []
+    for radius in (14, 22):
+        extent = radius + margin
+        template = reference[y-radius:y+radius+1, x-radius:x+radius+1]
+        search = current[y-extent:y+extent+1, x-extent:x+extent+1]
+        width = 2*radius + 1
+        if template.shape != (width, width) or search.shape != (2*extent+1,)*2 or template.std() < 18:
+            return None
+        _, luma, _, (u, v) = cv2.minMaxLoc(cv2.matchTemplate(search, template, cv2.TM_CCOEFF_NORMED))
+        if max(abs(u-margin), abs(v-margin)) > 3:
+            return None
+        sample = search[v:v+width, u:u+width]
+        edge = [cv2.Laplacian(cv2.GaussianBlur(patch, (3, 3), 0).astype(np.float32), cv2.CV_32F)
+                for patch in (template, sample)]
+        if min(layer.std() for layer in edge) < 1:
+            return None
+        structure = float(np.corrcoef(edge[0].ravel(), edge[1].ravel())[0, 1])
+        results.append((float(luma), structure))
+    return results
+
+
+def vinyl_still_at_source(samples):
+    return len(samples) == 3 and all(scores is not None and all(
+        luma >= .90 and structure >= .60 for luma, structure in scores
+    ) for scores in samples)
+
+
 class FrameStream:
     """Own the CSI camera for the trial and index every decoded frame."""
     def __init__(self, out, reference, pickup, pad, wrist=False):
@@ -733,6 +764,25 @@ def resume_vinyl_release(runner, spec, reference):
     runner.log("result", placed=["vinyl"], count=1)
 
 
+def check_vinyl_carry(runner, before, pickup, destination):
+    if math.dist(pickup, destination) < 40:
+        return
+    reference = cv2.cvtColor(before, cv2.COLOR_BGR2GRAY)
+    samples, frames = [], []
+    for _ in range(3):
+        current, _, frame_index = runner.stream.fresh()
+        frames.append(frame_index)
+        samples.append(vinyl_source_scores(reference, cv2.cvtColor(current, cv2.COLOR_BGR2GRAY), pickup))
+    remains = vinyl_still_at_source(samples)
+    runner.log("vinyl_carry_source_check", material="vinyl", source_px=pickup,
+               checked_frames=frames, scores=samples, source_match=remains)
+    if remains:
+        _, frame = runner.frame("vinyl_carry_source_visible")
+        runner.log("carry_guard", material="vinyl", frame=frame, reason="Vinyl still visible at pickup")
+        runner.home("vinyl_carry_guard_return")
+        raise Stop("The vinyl still appears at its pickup point after the carry motion")
+
+
 def execute(args, runner, reference, selected, spec):
     if spec.get("resume_vinyl_release") is True:
         return resume_vinyl_release(runner, spec, reference)
@@ -775,6 +825,8 @@ def execute(args, runner, reference, selected, spec):
             runner.goto(hover, min_gap=27, tag="relocate_hover")
             runner.goto(place, min_gap=18, tag="relocate_lower")
             point = destination["pixel"]
+            if name == "vinyl":
+                check_vinyl_carry(runner, before, pixel, point)
             opening = release_pose(runner, name, point, grip, placement_poses(name, grip)[-1][5])
             record_release(runner, name, opening)
             runner.home("relocate_return")
@@ -811,6 +863,8 @@ def execute(args, runner, reference, selected, spec):
         runner.log("placement_window_start", material=name, recorded_frame=start)
         for pose in poses[:-1]:
             runner.goto(pose, min_gap=12, tag=f"{name}_place")
+        if name == "vinyl":
+            check_vinyl_carry(runner, before, pixel, pad)
         opening_pose = release_pose(runner, name, pad, grip, poses[-1][5])
         end = record_release(runner, name, opening_pose)
         runner.home(f"{name}_return")
