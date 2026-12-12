@@ -10,12 +10,13 @@ import tempfile
 import time
 
 import cv2
+import numpy as np
 
 from rule_sort import Rig, STOP, Stop, load, plan, valid_scene_pixel, verify_pad
 from track_scene import image_features, locate
 
 
-def last_relocations(folders):
+def last_relocations(folders, recent=None):
     updates = {}
     for folder in folders:
         try:
@@ -28,10 +29,41 @@ def last_relocations(folders):
         for event in events:
             if event["event"] == "relocation_result" and event.get("confirmed") is True and event.get("material") in finished:
                 updates[event["material"]] = (folder, event)
+                if recent is not None:
+                    point = event.get("next_pickup_px") or event.get("expected_px")
+                    if valid_scene_pixel(point):
+                        recent.append(point)
     return updates
 
 
-def observe(args, first, second, joints, scratch, updates=None):
+def empty_landing_check(reference, images, bounds, workspace):
+    left, top, right, bottom = bounds
+    height, width = reference.shape[:2]
+    if not (0 <= left < right <= width and 0 <= top < bottom <= height):
+        raise Stop("The reviewed relocation rectangle is outside the camera image")
+    reference_patch = cv2.GaussianBlur(reference[top:bottom, left:right], (5, 5), 0).astype(np.float32)
+    blocked = np.zeros(reference_patch.shape[:2], np.uint8)
+    for current in images:
+        patch = cv2.GaussianBlur(current[top:bottom, left:right], (5, 5), 0)
+        difference = patch - reference_patch
+        # Ignore exposure shifts across the reviewed empty rectangle.
+        difference -= np.median(difference, axis=(0, 1))
+        changed = np.uint8(np.abs(difference).max(axis=2) > 22)
+        blocked |= cv2.morphologyEx(changed, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    margin = 25
+    blocked = cv2.dilate(blocked, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (51, 51)))
+    polygon = np.asarray(workspace, np.float32)
+
+    def can_land(pixel):
+        x, y = (round(v) for v in pixel)
+        return (left + margin <= x < right - margin and top + margin <= y < bottom - margin
+                and not blocked[y-top, x-left]
+                and cv2.pointPolygonTest(polygon, (float(x), float(y)), True) >= margin)
+
+    return can_land
+
+
+def observe(args, first, second, joints, scratch, updates=None, recent=()):
     base = load(args.annotations)
     reference = cv2.imread(str(args.reference))
     images = [cv2.imread(str(path)) for path in (first, second)]
@@ -113,13 +145,34 @@ def observe(args, first, second, joints, scratch, updates=None):
             annotations[key].pop(name, None)
     temporary = scratch / "tracked-annotations.json"
     temporary.write_text(json.dumps(annotations))
-    planned = plan(argparse.Namespace(annotations=temporary, before=second, out=scratch,
-                                     camera=args.camera, canvas_map=args.canvas_map))
+    planning_args = argparse.Namespace(annotations=temporary, before=second, out=scratch,
+                                       camera=args.camera, canvas_map=args.canvas_map)
+    planned = plan(planning_args)
     for name, track in tracks.items():
         if track["status"] != "tracked":
             planned["skipped"][name] = track["status"]
-    return {"status": "route_available" if planned["routes"] else "no_eligible_pickup",
-            "tracks": tracks, "plan": planned}
+    result = {"status": "route_available" if planned["routes"] else "no_eligible_pickup",
+              "tracks": tracks, "plan": planned}
+    if getattr(args, "plan_relocation", False) and planned["routes"]:
+        bounds = base.get("empty_relocation_bounds")
+        seed = base.get("relocation_seed")
+        if (not isinstance(bounds, list) or len(bounds) != 4 or any(type(v) is not int for v in bounds)
+                or type(seed) is not int or seed < 0 or "workspace_polygon_px" not in base):
+            result["relocation_unavailable"] = "A reviewed empty rectangle, workspace polygon and seed are required"
+            return result
+        if recent:
+            seed ^= int(hashlib.sha256(json.dumps(recent).encode()).hexdigest()[:8], 16)
+        relocation = dict(annotations, empty_relocation_bounds=bounds, relocation_seed=seed,
+                          avoid_relocation_pixels=[*(base.get("avoid_relocation_pixels") or ()),
+                                                   *objects.values(), *recent])
+        temporary.write_text(json.dumps(relocation))
+        try:
+            can_land = empty_landing_check(reference, images, bounds, base["workspace_polygon_px"])
+        except Stop as error:
+            result["relocation_unavailable"] = str(error)
+            return result
+        result["relocation_plan"] = plan(planning_args, can_land=can_land)
+    return result
 
 
 def capture_pair(scratch, expected):
@@ -156,6 +209,7 @@ def main():
     parser.add_argument("--frames", nargs=2, type=Path)
     parser.add_argument("--relocation", action="append", type=Path, default=[])
     parser.add_argument("--relocation-root", type=Path)
+    parser.add_argument("--plan-relocation", action="store_true")
     parser.add_argument("--seconds", type=int, default=0)
     parser.add_argument("--interval", type=int, default=20)
     args = parser.parse_args()
@@ -177,7 +231,9 @@ def main():
                     logs = [(path.stat().st_mtime, path.parent)
                             for path in args.relocation_root.glob("rule-sort.*/results/log.jsonl")]
                     folders.extend(folder for modified, folder in sorted(logs) if modified >= registered_at)
-                result = observe(args, first, second, joints, scratch, last_relocations(folders))
+                recent = []
+                updates = last_relocations(folders, recent)
+                result = observe(args, first, second, joints, scratch, updates, recent[-8:])
                 frame = second
             except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:
                 result = {"status": "scene_unavailable", "reason": str(error)}

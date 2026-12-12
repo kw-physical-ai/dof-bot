@@ -446,7 +446,7 @@ def check_hover(runner, name, xyz):
     raise Stop(f"{name}: no hover with adequate modeled clearance")
 
 
-def plan_relocation(runner, name, seed, bounds, avoid_pixels=()):
+def plan_relocation(runner, name, seed, bounds, avoid_pixels=(), can_land=None):
     rng = np.random.default_rng(seed)
     grip = GRIP[name]
     left, top, right, bottom = bounds
@@ -460,6 +460,8 @@ def plan_relocation(runner, name, seed, bounds, avoid_pixels=()):
             continue
         if any(math.dist(pixel, previous) < 35 for previous in avoid_pixels):
             continue
+        if can_land is not None and not can_land(pixel):
+            continue
         initial = [90 + angle, 90, 20, 20, 90, grip]
         try:
             pose = runner.ik([*xy, level + 72], initial, grip)
@@ -472,7 +474,7 @@ def plan_relocation(runner, name, seed, bounds, avoid_pixels=()):
     raise Stop("No reachable random location in the reviewed empty area")
 
 
-def plan(args):
+def plan(args, can_land=None):
     runner = make_runner(args)
     annotations = load(args.annotations)
     objects = annotations["objects"]
@@ -546,7 +548,7 @@ def plan(args):
         try:
             relocation = plan_relocation(runner, name, annotations["relocation_seed"],
                                          annotations["empty_relocation_bounds"],
-                                         annotations.get("avoid_relocation_pixels", ()))
+                                         annotations.get("avoid_relocation_pixels", ()), can_land)
         except Stop as error:
             skipped[name] = str(error)
             del points[name], pads[name], pad_pixels[COLORS[name]], hover[name]
