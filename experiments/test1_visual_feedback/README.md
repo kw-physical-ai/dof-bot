@@ -25,6 +25,8 @@ Later supervised neck and body attempts paused after an initial jaw stroke. One 
 
 `estimate_bottle_height.py` uses a paired overhead and wrist frame with four visible blue-pad corners. It estimates the wrist view against the calibrated board and reports the range of rim heights consistent with the annotated pixels. One field pair yielded a median of about 62 mm above the board, with an approximate 10th–90th percentile range of 56–66 mm across the sampled assumptions. A subsequent higher exterior approach still did not lift the bottle. The height estimate remains experimental.
 
+A later run stopped before descent after the overhead image showed that the bottle had shifted onto the blue-pad approach. An offline check for that location found no hover meeting the required board clearance. Three interior candidate locations produced modeled approach paths with minimum clearance of approximately 85–88 mm. Those candidate paths still need a field trial with the bottle repositioned.
+
 ## Vinyl knot field observations
 
 The first raised-knot attempt aligned laterally but did not lift the film. The retry reused the supervised board-plane adjustment in a fresh scene, descended farther, and passed the two-camera lift check. The modeled clearance at full closure was 8.9 mm in that retry. The reviewer corrected the red-pad approach twice. After a review timeout, the vinyl was still held above the pad. The release resumed from a freshly checked pose. The operator confirmed first contact inside red. The camera sequence showed the film springing toward the right edge after separation and did not resolve the contact point.
