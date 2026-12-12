@@ -503,6 +503,7 @@ def plan(args, can_land=None):
     footprints = annotations.get("workspace_footprint_pixels", {})
     points, pads, pad_pixels, hover, skipped = {}, {}, {}, {}, {}
     height, width = image.shape[:2]
+    relocating = "relocation_seed" in annotations
     for name, pickup in objects.items():
         color = COLORS[name]
         try:
@@ -520,46 +521,49 @@ def plan(args, can_land=None):
             if radius is not None and math.dist(point[:2], origin) > radius:
                 raise Stop("pickup is outside the annotated workspace")
             hover_pose = check_hover(runner, name, point)
-            choices = known_pads if known_pads is not None else destinations(image, need={color})
-            if color not in choices:
-                raise Stop(f"{color} pad is unavailable")
-            pixel = choices[color]
-            if not (0 <= pixel[0] <= width - 1 and 0 <= pixel[1] <= height - 1):
-                raise Stop(f"{color} pad is outside the image area")
-            if "relocation_seed" not in annotations:
+            if not relocating:
+                choices = known_pads if known_pads is not None else destinations(image, need={color})
+                if color not in choices:
+                    raise Stop(f"{color} pad is unavailable")
+                pixel = choices[color]
+                if not (0 <= pixel[0] <= width - 1 and 0 <= pixel[1] <= height - 1):
+                    raise Stop(f"{color} pad is outside the image area")
                 pad_near(image, color, pixel)
-            xy = camera_point(pixel, NOMINAL_PLANE, runner.cam)[:2]
-            for _ in range(3):
-                xy = camera_point(pixel, runner.canvas(xy), runner.cam)[:2]
+                xy = camera_point(pixel, NOMINAL_PLANE, runner.cam)[:2]
+                for _ in range(3):
+                    xy = camera_point(pixel, runner.canvas(xy), runner.cam)[:2]
+                pads[name] = xy
+                pad_pixels[color] = pixel
         except (Stop, ValueError) as error:
             skipped[name] = str(error)
             continue
         points[name] = point
-        pads[name] = xy
-        pad_pixels[color] = pixel
         hover[name] = hover_pose
     start_xyz = runner.arm.measure(annotations["start_joints"])["gripping_point_mm"]
     relocation = None
-    while points:
-        routes = route(start_xyz[:2], {k: v[:2] for k, v in points.items()}, pads)
-        if "relocation_seed" not in annotations:
-            break
-        name = routes[0]["order"][0]
-        try:
-            relocation = plan_relocation(runner, name, annotations["relocation_seed"],
-                                         annotations["empty_relocation_bounds"],
-                                         annotations.get("avoid_relocation_pixels", ()), can_land)
-        except Stop as error:
-            skipped[name] = str(error)
-            del points[name], pads[name], pad_pixels[COLORS[name]], hover[name]
-            continue
-        break
-    else:
+    if relocating:
+        candidates = []
+        for name, point in list(points.items()):
+            try:
+                landing = plan_relocation(runner, name, annotations["relocation_seed"],
+                                          annotations["empty_relocation_bounds"],
+                                          annotations.get("avoid_relocation_pixels", ()), can_land)
+            except Stop as error:
+                skipped[name] = str(error)
+                del points[name], hover[name]
+                continue
+            travel = math.dist(start_xyz[:2], point[:2]) + math.dist(point[:2], landing["xy"])
+            candidates.append((travel, name, landing))
         routes = []
+        if candidates:
+            travel, name, relocation = min(candidates)
+            routes = [{"distance_mm": round(travel, 1), "order": (name,)}]
+    else:
+        routes = route(start_xyz[:2], {k: v[:2] for k, v in points.items()}, pads) if points else []
     result = {
         **annotations, "pads": {k: v for k, v in pad_pixels.items()},
         "points": {k: v.round(1).tolist() for k, v in points.items()},
-        "pickup_pad_distance_mm": {k: round(math.dist(v[:2], pads[k]), 1) for k, v in points.items()},
+        "pickup_pad_distance_mm": {k: round(math.dist(points[k][:2], v), 1) for k, v in pads.items()},
         "routes": routes,
         "hover": hover, "skipped": skipped,
     }
@@ -650,13 +654,22 @@ def confirm_placement(runner, material, saved, reference, pad, window, **context
     review = runner.visual_gate("placement", saved, material=material, video="frames.mjpeg",
                                 pad_px=pad, contact_window=list(window), **context)
     if review["action"] != "proceed":
-        return None
+        return None, None
     try:
-        return first_contact_receipt(reference, COLORS[material], pad, window, review,
-                                     runner.out, runner.out / f"{material}_first_contact.jpg")
+        receipt = first_contact_receipt(reference, COLORS[material], pad, window, review,
+                                        runner.out, runner.out / f"{material}_first_contact.jpg")
     except Stop as error:
         runner.log("placement_evidence_rejected", material=material, reason=str(error))
-        return None
+        return None, None
+    pickup = review.get("resting_pickup_px")
+    footprint = review.get("resting_footprint_px")
+    if not valid_scene_pixel(pickup):
+        return receipt, None
+    if not valid_scene_pixel(footprint) or math.dist(pickup, footprint) > 80:
+        footprint = None
+    resting = {"after": saved, "next_pickup_px": pickup, "next_footprint_px": footprint,
+               "frame_sha256": hashlib.sha256((runner.out / saved).read_bytes()).hexdigest()}
+    return receipt, resting
 
 
 def release_pose(runner, material, pad, grip, opening):
@@ -712,9 +725,9 @@ def resume_vinyl_release(runner, spec, reference):
     end = record_release(runner, "vinyl", opening)
     runner.home("vinyl_return")
     _, saved = runner.frame("vinyl_after")
-    receipt = confirm_placement(runner, "vinyl", saved, reference, pad, (start, end))
+    receipt, resting = confirm_placement(runner, "vinyl", saved, reference, pad, (start, end))
     runner.log("verify", material="vinyl", after=saved, release_video="frames.mjpeg",
-               placement_confirmed=receipt is not None, first_contact=receipt)
+               placement_confirmed=receipt is not None, first_contact=receipt, resting_pickup=resting)
     if receipt is None:
         raise Stop("Vinyl first contact was not verified inside red")
     runner.log("result", placed=["vinyl"], count=1)
@@ -806,9 +819,10 @@ def execute(args, runner, reference, selected, spec):
             evidence = verify_transfer(before, after, pad, pixel)
         except RuntimeError as error:
             evidence = {"final_image_error": str(error)}
-        receipt = confirm_placement(runner, name, saved, before, pad, (start, end), final_image=evidence)
+        receipt, resting = confirm_placement(runner, name, saved, before, pad, (start, end), final_image=evidence)
         runner.log("verify", material=name, lift=lift, after=saved, release_video="frames.mjpeg",
-                   placement_confirmed=receipt is not None, first_contact=receipt, final_image=evidence)
+                   placement_confirmed=receipt is not None, first_contact=receipt, resting_pickup=resting,
+                   final_image=evidence)
         if receipt is None:
             raise Stop(f"{name}: contact within the destination pad was not verified")
         finished.append(name)
@@ -838,10 +852,11 @@ def run(args):
         raise Stop("Use one reviewed transfer per frame-indexed trial")
     wrist_folder = args.out / "wrist"
     wrist_folder.mkdir()
+    observation_goal = spec["relocation"]["pixel"] if "relocation" in spec else spec["pads"][COLORS[name]]
     with Rig() as rig, FrameStream(args.out, reference, spec["objects"][name],
-                                   spec["pads"][COLORS[name]]) as stream, FrameStream(
+                                   observation_goal) as stream, FrameStream(
                                        wrist_folder, reference, spec["objects"][name],
-                                       spec["pads"][COLORS[name]], wrist=True) as wrist:
+                                       observation_goal, wrist=True) as wrist:
         rig.capture = stream.capture
         runner = make_runner(args, rig, write_ok=True)
         runner.stream = stream

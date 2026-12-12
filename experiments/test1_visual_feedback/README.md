@@ -55,6 +55,8 @@ The vinyl completed one physical relocation and subsequent red-pad sort, with fi
 
 At the placement gate, review the descent and release sequence in the reported `contact_window`. Send `action: proceed` only when the first surface contact is visible inside the correct sheet, with `first_contact_frame` as the overhead frame number and `contact_pixel` as its board-surface coordinates. The runner checks the recording and the visible sheet, then saves the exact JPEG and its digest in the verification record. Subsequent movement and final occupancy are diagnostics. Use `action: stop` when first contact is outside the sheet or cannot be determined.
 
+For the next cycle, include `resting_pickup_px` when the stopped object is visible in the returned-home frame. Include `resting_footprint_px` for a bottle. The watcher uses this separate image to register the pickup for another random relocation. A successful placement stays credited if the object rolls away, goes out of view or cannot be picked again. A relocation uses its own modeled landing and can be planned while the destination color sheet is covered.
+
 Run `review_frames.py RESULTS --wrist --output OUTPUT` to extract overhead frames and nearby wrist frames using the cameras' recorded monotonic timestamps. An overhead frame has no wrist entry when no recorded wrist timestamp is within 150 ms. On the archived red-pad sort, overhead frame 3996 paired with wrist frame 3772. A paper release with visible separation but an occluded contact stayed unconfirmed.
 
 ## Evaluate offline

@@ -16,7 +16,7 @@ from rule_sort import Rig, STOP, Stop, load, plan, valid_scene_pixel, verify_pad
 from track_scene import image_features, locate
 
 
-def last_relocations(folders, recent=None):
+def last_pickups(folders, recent=None):
     updates = {}
     for folder in folders:
         try:
@@ -26,13 +26,17 @@ def last_relocations(folders, recent=None):
         if not events or events[-1]["event"] != "result":
             continue
         finished = events[-1].get("relocated", ())
+        placed = events[-1].get("placed", ())
         for event in events:
             if event["event"] == "relocation_result" and event.get("confirmed") is True and event.get("material") in finished:
-                updates[event["material"]] = (folder, event)
+                updates[event["material"]] = (folder, dict(event, pickup_origin="relocated"))
                 if recent is not None:
                     point = event.get("next_pickup_px") or event.get("expected_px")
                     if valid_scene_pixel(point):
                         recent.append(point)
+            if event["event"] == "verify" and event.get("placement_confirmed") is True and event.get("material") in placed:
+                resting = event.get("resting_pickup") or {}
+                updates[event["material"]] = (folder, dict(resting, pickup_origin="placed"))
     return updates
 
 
@@ -94,31 +98,37 @@ def observe(args, first, second, joints, scratch, updates=None, recent=()):
         features = reference_features
         footprint = registered.get(name)
         override = overrides.get(name)
+        origin = None
         if updates and name in updates:
             folder, event = updates[name]
+            origin = event["pickup_origin"]
             pickup, footprint, override = event.get("next_pickup_px"), event.get("next_footprint_px"), None
             after = event.get("after", "")
             destination = event.get("expected_px")
-            if (not valid_scene_pixel(pickup) or not valid_scene_pixel(destination)
-                    or math.dist(pickup, destination) > 40 or not after or Path(after).name != after):
+            if not valid_scene_pixel(pickup) or not after or Path(after).name != after:
+                tracks[name] = {"status": f"{origin}_pickup_requires_review"}
+                continue
+            if origin == "relocated" and (not valid_scene_pixel(destination) or math.dist(pickup, destination) > 40):
                 tracks[name] = {"status": "relocated_pickup_requires_review"}
                 continue
             path = folder / after
             if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != event.get("frame_sha256"):
-                tracks[name] = {"status": "relocation_frame_unavailable"}
+                tracks[name] = {"status": f"{origin}_frame_unavailable"}
                 continue
             if (name == "plastic" or name in registered) and not valid_scene_pixel(footprint):
-                tracks[name] = {"status": "relocated_footprint_requires_review"}
+                tracks[name] = {"status": f"{origin}_footprint_requires_review"}
                 continue
             if not valid_scene_pixel(footprint):
                 footprint = None
             features = image_features(path)
             if features.shape != reference_features.shape:
-                tracks[name] = {"status": "relocation_frame_unavailable"}
+                tracks[name] = {"status": f"{origin}_frame_unavailable"}
                 continue
         pickup = [round(v) for v in pickup]
         hits = [locate(features, scene, pickup, pickup, patch, 45) for scene in scenes]
         tracks[name] = hits[-1].copy()
+        if origin is not None:
+            tracks[name]["pickup_origin"] = origin
         if any(hit["status"] != "tracked" for hit in hits) or math.dist(*(h["pixel"] for h in hits)) > 3:
             tracks[name]["status"] = "unconfirmed"
             continue
@@ -153,7 +163,7 @@ def observe(args, first, second, joints, scratch, updates=None, recent=()):
             planned["skipped"][name] = track["status"]
     result = {"status": "route_available" if planned["routes"] else "no_eligible_pickup",
               "tracks": tracks, "plan": planned}
-    if getattr(args, "plan_relocation", False) and planned["routes"]:
+    if getattr(args, "plan_relocation", False) and objects:
         bounds = base.get("empty_relocation_bounds")
         seed = base.get("relocation_seed")
         if (not isinstance(bounds, list) or len(bounds) != 4 or any(type(v) is not int for v in bounds)
@@ -172,6 +182,8 @@ def observe(args, first, second, joints, scratch, updates=None, recent=()):
             result["relocation_unavailable"] = str(error)
             return result
         result["relocation_plan"] = plan(planning_args, can_land=can_land)
+        if result["relocation_plan"]["routes"]:
+            result["status"] = "route_available"
     return result
 
 
@@ -232,7 +244,7 @@ def main():
                             for path in args.relocation_root.glob("rule-sort.*/results/log.jsonl")]
                     folders.extend(folder for modified, folder in sorted(logs) if modified >= registered_at)
                 recent = []
-                updates = last_relocations(folders, recent)
+                updates = last_pickups(folders, recent)
                 result = observe(args, first, second, joints, scratch, updates, recent[-8:])
                 frame = second
             except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:

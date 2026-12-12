@@ -32,7 +32,9 @@ def completed_attempts(runtime):
             landing = position.get("next_pickup_px") or position.get("expected_px")
         elif material in finished.get("placed", ()):
             outcome = "placed"
-            landing = acquired.get("pad")
+            placement = next((row for row in reversed(events) if row["event"] == "verify"
+                              and row.get("placement_confirmed") is True and row.get("material") == material), {})
+            landing = (placement.get("resting_pickup") or {}).get("next_pickup_px") or acquired.get("pad")
         elif finished["event"] != "stopped":
             continue
         attempts.append({"material": material, "pixel": acquired["pixel"], "outcome": outcome,
@@ -42,7 +44,7 @@ def completed_attempts(runtime):
 
 def next_trial(observation, attempts, maximum=2):
     sort = observation.get("plan")
-    if observation["status"] != "route_available" or not sort or not sort["routes"]:
+    if observation["status"] != "route_available" or not sort:
         return {"status": "waiting_for_pickup"}
 
     deferred = {}
@@ -55,6 +57,14 @@ def next_trial(observation, attempts, maximum=2):
         last_good = max((i for i, a in enumerate(same_site) if a["outcome"] != "stopped"), default=-1)
         if len(same_site[last_good+1:]) >= maximum:
             deferred[material] = "failed_pickup_site"
+            continue
+        origin = observation.get("tracks", {}).get(material, {}).get("pickup_origin")
+        if origin == "relocated":
+            sort_choices.add(material)
+            continue
+        if origin == "placed":
+            sorted_sites.add(material)
+            relocation_choices.add(material)
             continue
         last_success = next((a for a in reversed(history) if a["outcome"] != "stopped"), None)
         if last_success and last_success["landing"] and math.dist(last_success["landing"], pixel) <= 30:
