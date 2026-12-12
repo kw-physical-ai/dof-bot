@@ -557,7 +557,7 @@ def plan(args):
     }
     if relocation is not None:
         result["relocation"] = relocation
-    print(json.dumps(result, indent=2))
+    return result
 
 
 def same_patch(reference, current, xy):
@@ -875,7 +875,7 @@ def main():
     parser.add_argument("--limit", type=int, choices=(1, 2, 3), default=1)
     args = parser.parse_args()
     if args.command == "plan":
-        plan(args)
+        print(json.dumps(plan(args), indent=2))
         return 0
     return run(args)
 

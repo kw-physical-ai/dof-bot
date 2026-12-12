@@ -81,6 +81,8 @@ Review of paired overhead and wrist frames after movement confirmed retention in
 
 `track_scene.py` searches near a previously reviewed position for each material. It tracks the local image patch and flags weak or ambiguous matches. A new observation still needs its own work-area and motion checks. On the recent field frames, the patch tracker retained the known bottle and vinyl positions and flagged the paper after it moved. The global detector had mislabeled the vinyl as paper in one of those frames.
 
+`watch_scene.py` turns two agreeing observations into an updated plan. It checks the scene against two stable pad references, defers ambiguous matches, and keeps joint reads and camera capture under the arm lock. Use a reviewed reference image and annotations containing the material positions, fixed pad positions, workspace, and observation pose. Use `--seconds` and `--interval` for live observation, or `--frames FIRST SECOND` for replay. The latest status and route are in `latest.json`. The matching `latest.jpg` is identified by its SHA-256 hash. The watcher issues no motor commands.
+
 ## Randomized simulation campaign
 
 `sim/campaign.py` continues training on newly randomized three-material scenes until its time limit. It checks separate held-out scenes at three error levels after each batch and writes a candidate model. Simulated items beyond the reachable workspace are skipped, and credit is based on first contact inside the correct pad. The campaign drives the synthetic camera and geometry only. Its candidate stays separate from the field controller.
