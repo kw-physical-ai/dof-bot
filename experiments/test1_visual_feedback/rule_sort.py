@@ -194,13 +194,13 @@ class RuleRunner(Runner):
     jaw_authorized = False
     visual_shift = None
 
-    def visual_gate(self, phase, frame, **context):
+    def visual_gate(self, phase, frame, *, stopped=False, **context):
         review = self.out / f"review-{frame}.json"
         overhead, wrist = self.frames_by_name[frame]
         self.log("visual_review", phase=phase, frame=frame, response=review.name,
                  overhead_image_index=overhead, wrist_image_index=wrist, **context)
         expires = min(self.deadline, time.monotonic() + 60)
-        while time.monotonic() < expires and not STOP.exists():
+        while time.monotonic() < expires and STOP.exists() == stopped:
             if review.is_file():
                 decision = load(review)
                 if decision.get("action") in {"proceed", "adjust", "stop"}:
@@ -819,6 +819,11 @@ def run(args):
     spec = load(args.annotations)
     if not spec.get("routes") or not spec["routes"][0].get("order"):
         raise Stop("No eligible pickup in this plan")
+    if spec.get("require_prestart_review") is True:
+        if time.time() > spec["queue_expires_unix_s"]:
+            raise Stop("The queued scene observation has expired")
+        if hashlib.sha256(args.before.read_bytes()).hexdigest() != spec["queue_photo_sha256"]:
+            raise Stop("The queued scene image does not match the prepared plan")
     # Paper-only empirical downstroke is not part of this process.
     auto.JOINT34_EXTRA_DEG = 0
     reference = cv2.imread(str(args.before))
@@ -868,6 +873,21 @@ def run(args):
                         raise Stop("The held vinyl or the red pad changed during recovery")
                 elif "relocation" not in spec:
                     verify_pad(reference, before, COLORS[name], spec["pads"][COLORS[name]])
+            if spec.get("require_prestart_review") is True:
+                marker = STOP.stat().st_mtime_ns
+                decision = runner.visual_gate("prestart", frame, stopped=True, material=name,
+                                              pickup_px=spec["objects"][name], measured=initial)
+                if decision["action"] != "proceed" or decision.get("work_area_clear") is not True:
+                    raise Stop("The staged trial needs a clear work area and an approved start")
+                current, frame = runner.frame("prestart_recheck")
+                location = spec["objects"][name]
+                if not same_patch(before, current, location) or STOP.stat().st_mtime_ns != marker:
+                    raise Stop("The scene or stop marker changed after start review")
+                if "relocation" in spec:
+                    if not same_patch(before, current, spec["relocation"]["pixel"]):
+                        raise Stop("The random destination changed after start review")
+                else:
+                    verify_pad(before, current, COLORS[name], spec["pads"][COLORS[name]])
             runner.log("start", joints=initial, ordered=selected, frame=frame)
             STOP.unlink()
             try:
