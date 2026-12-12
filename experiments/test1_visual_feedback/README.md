@@ -65,6 +65,8 @@ For the next cycle, include `resting_pickup_px` when the stopped object is visib
 
 Run `review_frames.py RESULTS --wrist --output OUTPUT` to extract overhead frames and nearby wrist frames using the cameras' recorded monotonic timestamps. An overhead frame has no wrist entry when no recorded wrist timestamp is within 150 ms. On the archived red-pad sort, overhead frame 3996 paired with wrist frame 3772. A paper release with visible separation but an occluded contact stayed unconfirmed.
 
+Use `review_frames.py RESULTS --gate-frame FRAME.jpg --output OUTPUT` to replay any recorded visual gate. Use `--watch-runtime RUNTIME --output OUTPUT --seconds SECONDS` to stage the active gate while a trial is awaiting review. The packet contains the two exact gate photos and their hashes, measured joints, and the surrounding indexed frames. Placement packets include the full reported contact window. The watcher publishes the pending review in `latest.json` and issues no approvals.
+
 ## Evaluate offline
 
 Keep field recordings under `learning/raw` and review labels in `learning/reviewed.json`. Each label contains the relative result folder, lift JPEG filename, whether the object lifted, and whether the first contact was inside the destination. Use JSON `null` for an unconfirmed placement. Run `prepare_grasp_data.py` before `train_visual_lift.py`. The latter evaluates paper lifts with entire trial groups held out. Use `--bundle` and `--dataset` when running it from a separate checkout. Supply `--fallback-camera` if older runs lack calibration and the bundle holds it at a different path.
