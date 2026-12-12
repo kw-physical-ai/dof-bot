@@ -933,9 +933,23 @@ def check_vinyl_carry(runner, before, pickup, destination):
                checked_frames=frames, scores=samples, source_match=remains)
     if remains:
         _, frame = runner.frame("vinyl_carry_source_visible")
-        runner.log("carry_guard", material="vinyl", frame=frame, reason="Vinyl still visible at pickup")
+        runner.log("carry_guard", material="vinyl", frame=frame, retained_after_motion=False,
+                   grasp_evidence_uncertain=True, reason="Vinyl still visible at pickup")
         runner.home("vinyl_carry_guard_return")
         raise Stop("The vinyl still appears at its pickup point after the carry motion")
+
+
+def confirm_carry(runner, material, tag, lift):
+    _, frame = runner.frame(tag)
+    decision = runner.visual_gate("carry", frame, material=material, lift=lift)
+    retained = decision.get("retained_after_motion")
+    if decision["action"] == "proceed" and retained is not False:
+        retained = True
+    runner.log("carry_verdict", material=material, lift=lift, frame=decision["reviewed_frame"],
+               retained_after_motion=retained if type(retained) is bool else None,
+               reason=decision.get("reason"))
+    if decision["action"] != "proceed" or retained is not True:
+        raise Stop(f"{material}: the paired images did not confirm retention after the raise")
 
 
 def execute(args, runner, reference, selected, spec):
@@ -983,10 +997,7 @@ def execute(args, runner, reference, selected, spec):
             place = runner.ik([*xy, level + 72], hover, grip)
             carry = [*HOME[1:4], wrist, grip]
             runner.goto([current[0], *carry], min_gap=27, chunk=3, tag="relocate_raise")
-            _, carried_frame = runner.frame(f"{name}_relocate_raised")
-            if runner.visual_gate("carry", carried_frame, material=name)["action"] != "proceed":
-                runner.home("relocate_early_loss")
-                raise Stop("The object slipped during the raised relocation approach")
+            confirm_carry(runner, name, f"{name}_relocate_raised", lift)
             runner.goto([hover[0], *carry], min_gap=27, chunk=3, tag="relocate_turn")
             runner.goto(hover, min_gap=27, tag="relocate_hover")
             runner.goto(place, min_gap=18, tag="relocate_lower")
@@ -1024,6 +1035,7 @@ def execute(args, runner, reference, selected, spec):
         current = runner.rig.read()
         carry = [*HOME[1:5], grip]
         runner.goto([current[0], *carry], min_gap=27, tag=f"{name}_raise_for_transfer")
+        confirm_carry(runner, name, f"{name}_transfer_raised", lift)
         runner.goto([poses[0][0], *carry], min_gap=27, tag=f"{name}_turn_above_board")
         start = runner.stream.index
         runner.log("placement_window_start", material=name, recorded_frame=start)

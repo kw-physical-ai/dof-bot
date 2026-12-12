@@ -101,6 +101,8 @@ Review of paired overhead and wrist frames after movement confirmed retention in
 
 Before a distant vinyl release, the runner compares three new overhead frames to the original source at two image scales. It withholds release when the same visible source patch persists, and still requires visual review of retention when evidence is inconclusive. On five archived sequences, this stricter check flagged one of three failed carries and neither successful carry. The learner keeps the paired guard images separately from the initial lift labels.
 
+Sorting and random relocation both require a paired retention review after the raise and before turning toward the destination. Review records can confirm retention, identify a visible loss, or leave it unknown. The learner archives the two images with their hashes and keeps the retention outcome separate from the original lift. A persistent match at the vinyl pickup invalidates the provisional lift label.
+
 For paper, the lift review now includes both the elevated jaw error and the original source patch. The runner stops before carrying only when the paper still matches the pickup in two image crops and neither jaw reading indicates resistance. Archived elevated jaw feedback matched 15 of 17 paper outcomes, with two actual lifts below the resistance threshold. On the eight trials that retained a source frame, the combined stopping check caught one failure and did not flag a reviewed lift. An uncertain source view still goes to visual review.
 
 ## Compare candidates without moving the arm

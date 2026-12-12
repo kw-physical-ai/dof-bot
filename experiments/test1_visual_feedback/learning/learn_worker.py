@@ -17,8 +17,11 @@ def append_reviewed_trials(runtime, dataset, records):
         if not events or events[-1]["event"] not in ("result", "stopped"):
             continue
         group = str(log.parent.relative_to(runtime))
+        carry_verdicts = {event["frame"] for event in events if event["event"] == "carry_verdict"}
         for event in events:
-            if event["event"] == "carry_guard":
+            legacy_carry = (event["event"] == "visual_decision" and event.get("phase") == "carry"
+                            and event["frame"] not in carry_verdicts)
+            if event["event"] in {"carry_guard", "carry_verdict"} or legacy_carry:
                 frame = event["frame"]
                 overhead = log.parent / frame
                 wrist = log.parent / "wrist" / frame
@@ -30,7 +33,17 @@ def append_reviewed_trials(runtime, dataset, records):
                     shutil.copyfile(overhead, archive / frame)
                     shutil.copyfile(wrist, archive / "wrist" / frame)
                     temporary = metadata.with_suffix(".tmp")
-                    temporary.write_text(json.dumps(dict(event, decision_source="automatic_guard"), indent=2) + "\n")
+                    source = "automatic_guard" if event["event"] == "carry_guard" else "paired_visual_review"
+                    evidence = dict(event, decision_source=source,
+                                    overhead_sha256=hashlib.sha256(overhead.read_bytes()).hexdigest(),
+                                    wrist_sha256=hashlib.sha256(wrist.read_bytes()).hexdigest())
+                    if legacy_carry:
+                        if "material" not in evidence:
+                            review = next((row for row in events if row["event"] == "visual_review"
+                                           and row.get("frame") == frame), {})
+                            evidence["material"] = review.get("material")
+                        evidence["retained_after_motion"] = True if event["action"] == "proceed" else None
+                    temporary.write_text(json.dumps(evidence, indent=2) + "\n")
                     temporary.replace(metadata)
             receipt = event.get("first_contact")
             if event["event"] != "verify" or event.get("placement_confirmed") is not True or not receipt:
