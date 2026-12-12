@@ -46,13 +46,14 @@ def main():
     parser.add_argument("--fallback-camera", type=Path)
     args = parser.parse_args()
     bundle = args.bundle.resolve()
-    sys.path[:0] = [str(bundle / "school_pdf"), str(bundle)]
+    modules = bundle / "school_pdf" if (bundle / "school_pdf").is_dir() else bundle
+    sys.path[:0] = [str(modules), str(bundle)]
     from test1_auto import JawClampedArm, project
 
     root = args.dataset.resolve()
     fallback = args.fallback_camera or bundle / "trials/field_20261212_133601/camera_fit2.json"
     camera = json.loads(fallback.read_text()) if fallback.is_file() else None
-    arm = JawClampedArm(bundle / "school_pdf/vendor_hulls.json")
+    arm = JawClampedArm(modules / "vendor_hulls.json")
     rows = [json.loads(line) for line in (root / "grasp-index.jsonl").read_text().splitlines()]
     rows = [r for r in rows if r["material"] == "paper"]
     outcomes = np.array([r["visually_lifted"] for r in rows])

@@ -1,0 +1,88 @@
+"""Update an offline dataset from completed, explicitly reviewed trials."""
+import argparse
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import time
+
+
+def append_reviewed_trials(runtime, dataset, records):
+    seen = {(row[0], row[1]) for row in records}
+    for log in sorted(runtime.glob("rule-sort.*/results/log.jsonl")):
+        events = [json.loads(line) for line in log.read_text().splitlines()]
+        if not events or events[-1]["event"] not in ("result", "stopped"):
+            continue
+        group = str(log.parent.relative_to(runtime))
+        for decision in events:
+            if (decision["event"], decision.get("phase"), decision.get("action")) not in (
+                ("visual_decision", "lift", "proceed"), ("visual_decision", "lift", "stop")
+            ):
+                continue
+            frame = decision["frame"]
+            if (group, frame) in seen or Path(frame).name != frame:
+                continue
+            lift = next((event for event in events if event.get("frame") == frame
+                         and event["event"] == "visual_review" and event.get("phase") == "lift"), None)
+            if lift is None:
+                continue
+            material = lift.get("material")
+            grip = next((event["frame"] for event in reversed(events[:events.index(lift)])
+                         if event["event"] == "grip" and event.get("material") == material), None)
+            if grip is None or Path(grip).name != grip:
+                continue
+            held = decision["action"] == "proceed"
+            placed = False
+            if held:
+                placed = next((True for event in events if event["event"] == "verify"
+                               and event.get("lift") == frame and event.get("placement_confirmed") is True), None)
+            dest = dataset / "raw" / group
+            dest.mkdir(parents=True, exist_ok=True)
+            for name in ("log.jsonl", grip, frame):
+                shutil.copyfile(log.parent / name, dest / name)
+            plan = log.parent.parent / "plan.json"
+            if plan.is_file():
+                calibration = json.loads(plan.read_text()).get("camera_override")
+                if calibration:
+                    (dest / "camera_fit.json").write_text(json.dumps(calibration))
+            records.append([group, frame, held, placed])
+            seen.add((group, frame))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("seconds", type=int)
+    parser.add_argument("bundle", type=Path)
+    args = parser.parse_args()
+    dataset = Path(__file__).resolve().parent
+    runtime = dataset.parent
+    deadline = time.monotonic() + args.seconds
+    labels = dataset / "reviewed.json"
+    marker = Path("/tmp/test1_paper_live.stop")
+    last_count = None
+    print(json.dumps({"event": "learning_started", "duration_seconds": args.seconds}), flush=True)
+    while time.monotonic() < deadline:
+        busy = subprocess.run(["pgrep", "-f", "[r]ule_sort.py"],
+                              stdout=subprocess.DEVNULL, check=False).returncode != 1
+        if marker.is_file() and not busy:
+            records = json.loads(labels.read_text())
+            before = len(records)
+            append_reviewed_trials(runtime, dataset, records)
+            if len(records) > before:
+                temporary = labels.with_suffix(".tmp")
+                temporary.write_text(json.dumps(records, indent=2) + "\n")
+                temporary.replace(labels)
+            if last_count != len(records):
+                subprocess.run([sys.executable, str(dataset / "prepare_grasp_data.py")], check=True)
+                subprocess.run([sys.executable, str(dataset / "train_visual_lift.py"),
+                                "--bundle", str(args.bundle), "--dataset", str(dataset),
+                                "--fallback-camera", str(dataset / "fallback-camera.json")], check=True)
+                last_count = len(records)
+                print(json.dumps({"event": "model_evaluated", "reviewed_attempts": last_count}), flush=True)
+        time.sleep(min(60, max(0, deadline - time.monotonic())))
+    print(json.dumps({"event": "learning_finished"}), flush=True)
+
+
+if __name__ == "__main__":
+    main()

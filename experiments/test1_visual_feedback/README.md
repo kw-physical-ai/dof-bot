@@ -27,6 +27,8 @@ Later supervised neck and body attempts paused after an initial jaw stroke. One 
 
 A later run stopped before descent after the overhead image showed that the bottle had shifted onto the blue-pad approach. An offline check for that location found no hover meeting the required board clearance. Three interior candidate locations produced modeled approach paths with minimum clearance of approximately 85–88 mm. Those candidate paths still need a field trial with the bottle repositioned.
 
+After repositioning, a higher approach followed by a Cartesian descent kept the bottle in place through the approach. Two brief jaw-motion comparisons showed the fingertip sweep near the neck and guided lateral corrections. The final pinch still did not lift the bottle.
+
 ## Vinyl knot field observations
 
 The first raised-knot attempt aligned laterally but did not lift the film. The retry reused the supervised board-plane adjustment in a fresh scene, descended farther, and passed the two-camera lift check. The modeled clearance at full closure was 8.9 mm in that retry. The reviewer corrected the red-pad approach twice. After a review timeout, the vinyl was still held above the pad. The release resumed from a freshly checked pose. The operator confirmed first contact inside red. The camera sequence showed the film springing toward the right edge after separation and did not resolve the contact point.
@@ -37,6 +39,8 @@ Use `reviewed_pickup_xy` only for a point reviewed against the current scene. Au
 
 Keep field recordings under `learning/raw` and review labels in `learning/reviewed.json`. Each label contains the relative result folder, lift JPEG filename, whether the object lifted, and whether the first contact was inside the destination. Use JSON `null` for an unconfirmed placement. Run `prepare_grasp_data.py` before `train_visual_lift.py`. The latter evaluates paper lifts with entire trial groups held out. Use `--bundle` and `--dataset` when running it from a separate checkout. Supply `--fallback-camera` if older runs lack calibration and the bundle holds it at a different path.
 
-The latest offline paper evaluation covered 15 examples across 13 trial groups. The image model got 8 right and the jaw-resistance rule got 15 right on this dataset. The field runner still requires a visual lift decision. Raw recordings and field configuration stay in the field bundle.
+The latest offline paper evaluation covered 16 examples across 14 trial groups. The image model got 12 right and the jaw-resistance rule got 16 right on this dataset. The field runner still requires a visual lift decision. Raw recordings and field configuration stay in the field bundle.
+
+`learn_worker.py` runs beside the archived labels and training scripts inside a separate directory under the Pi Test1 runtime root. Give it a run duration and a verified bundle path. It imports explicit lift decisions from completed trials while the robot is stopped, preserving prior review labels. When new labels are available it rebuilds the index and runs the offline evaluation. The resulting model stays in the worker directory.
 
 `replay_motion.py` scans the indexed overhead and wrist recordings in a Test1 runtime directory. For each review window it reports the frame numbers with the largest image changes. These are the first frames to inspect for displacement or separation. Arm movement and occlusion can also change the image, so the scores are review cues.
