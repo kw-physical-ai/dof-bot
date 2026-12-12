@@ -29,6 +29,8 @@ A later run stopped before descent after the overhead image showed that the bott
 
 After repositioning, a higher approach followed by a Cartesian descent kept the bottle in place through the approach. Two brief jaw-motion comparisons showed the fingertip sweep near the neck and guided lateral corrections. The final pinch still did not lift the bottle.
 
+`fit_bottle_fingertips.py` fits the midpoint of the fingertip meshes to the estimated 3D neck position, seeks similar fingertip heights and checks that the open links clear a modeled bottle envelope. It requires SciPy in addition to the field bundle's offline dependencies. The higher fitted route completed descent in the latest field check, but the lift still failed. Mesh clearance and a low numerical residual provide planning evidence.
+
 ## Vinyl knot field observations
 
 The first raised-knot attempt aligned laterally but did not lift the film. The retry reused the supervised board-plane adjustment in a fresh scene, descended farther, and passed the two-camera lift check. The modeled clearance at full closure was 8.9 mm in that retry. The reviewer corrected the red-pad approach twice. After a review timeout, the vinyl was still held above the pad. The release resumed from a freshly checked pose. The operator confirmed first contact inside red. The camera sequence showed the film springing toward the right edge after separation and did not resolve the contact point.
