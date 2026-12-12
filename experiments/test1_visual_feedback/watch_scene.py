@@ -13,7 +13,7 @@ import cv2
 import numpy as np
 
 from rule_sort import Rig, STOP, Stop, load, plan, valid_scene_pixel, verify_pad
-from track_scene import image_features, locate
+from track_scene import image_features, locate, reacquire_vinyl
 
 
 def last_pickups(folders, recent=None):
@@ -99,17 +99,15 @@ def observe(args, first, second, joints, scratch, updates=None, recent=()):
         footprint = registered.get(name)
         override = overrides.get(name)
         origin = None
+        reacquired = False
         if updates and name in updates:
             folder, event = updates[name]
             origin = event["pickup_origin"]
             pickup, footprint, override = event.get("next_pickup_px"), event.get("next_footprint_px"), None
             after = event.get("after", "")
             destination = event.get("expected_px")
-            if not valid_scene_pixel(pickup) or not after or Path(after).name != after:
+            if not after or Path(after).name != after:
                 tracks[name] = {"status": f"{origin}_pickup_requires_review"}
-                continue
-            if origin == "relocated" and (not valid_scene_pixel(destination) or math.dist(pickup, destination) > 40):
-                tracks[name] = {"status": "relocated_pickup_requires_review"}
                 continue
             path = folder / after
             if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != event.get("frame_sha256"):
@@ -124,11 +122,34 @@ def observe(args, first, second, joints, scratch, updates=None, recent=()):
             if features.shape != reference_features.shape:
                 tracks[name] = {"status": f"{origin}_frame_unavailable"}
                 continue
+            if name == "vinyl" and origin == "relocated" and pickup is None and valid_scene_pixel(destination):
+                old_photo = folder.parent / "before.jpg"
+                try:
+                    old_plan = load(folder.parent / "plan.json")
+                    initial = old_plan["objects"].get("vinyl")
+                    digest = old_plan.get("queue_photo_sha256")
+                    if (valid_scene_pixel(initial) and old_photo.is_file()
+                            and (digest is None or hashlib.sha256(old_photo.read_bytes()).hexdigest() == digest)):
+                        older = image_features(old_photo)
+                        if older.shape == features.shape:
+                            start = [round(v) for v in initial]
+                            end = [round(v) for v in destination]
+                            pickup = reacquire_vinyl(older, features, start, end)
+                except (OSError, KeyError, ValueError):
+                    pickup = None
+                reacquired = pickup is not None
+            if (not valid_scene_pixel(pickup)
+                    or (origin == "relocated" and (not valid_scene_pixel(destination)
+                                                   or math.dist(pickup, destination) > 40))):
+                tracks[name] = {"status": f"{origin}_pickup_requires_review"}
+                continue
         pickup = [round(v) for v in pickup]
         hits = [locate(features, scene, pickup, pickup, patch, 45) for scene in scenes]
         tracks[name] = hits[-1].copy()
         if origin is not None:
             tracks[name]["pickup_origin"] = origin
+        if reacquired:
+            tracks[name]["pickup_evidence"] = "matched_relocation_template"
         if any(hit["status"] != "tracked" for hit in hits) or math.dist(*(h["pixel"] for h in hits)) > 3:
             tracks[name]["status"] = "unconfirmed"
             continue

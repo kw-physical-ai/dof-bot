@@ -42,6 +42,17 @@ def locate(reference, scene, original, expected, patch, window):
     return {"status": "tracked", **observed}
 
 
+def reacquire_vinyl(reference, scene, original, expected):
+    """Find a relocated vinyl patch near the reviewed landing using two scales."""
+    estimates = [locate(reference, scene, original, expected, size, 42) for size in (16, 20)]
+    if any(result["status"] != "tracked" or result["margin"] < .12 for result in estimates):
+        return None
+    points = np.array([result["pixel"] for result in estimates])
+    if np.linalg.norm(points[0] - points[1]) > 4:
+        return None
+    return np.rint(points.mean(axis=0)).astype(int).tolist()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference", type=Path)
