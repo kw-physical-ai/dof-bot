@@ -58,9 +58,10 @@ def index_aborted_approaches():
         stop_phases = {"descent": "before_descent", "descent_midway": "descent_midway",
                        "preclose": "before_close", "wide_close": "partial_close",
                        "staged_close": "partial_close"}
-        review_stop = next((event for event in reversed(events)
-                            if event["event"] == "visual_decision" and event.get("action") == "stop"
-                            and event.get("phase") in stop_phases), None)
+        review_stop = next((event for event in reversed(events) if event.get("phase") in stop_phases and (
+            event["event"] == "approach_guard"
+            or (event["event"] == "visual_decision" and event.get("action") == "stop")
+        )), None)
         fingers = [event for event in events if event["event"] == "fingers" and event.get("frames")]
         if review_stop:
             frame = log.parent / review_stop["frame"]
@@ -80,6 +81,8 @@ def index_aborted_approaches():
             continue
         row = {"trial": str(log.parent.relative_to(RAW)), "phase": phase, "outcome": "approach_aborted",
                "frame": str(frame.relative_to(ROOT)), "sha256": sha(frame), "reason": reason}
+        if review_stop is not None and review_stop["event"] == "approach_guard":
+            row["decision_source"] = "automatic_guard"
         wrist = log.parent / "wrist" / frame.name
         if wrist.is_file():
             row["wrist_frame"] = str(wrist.relative_to(ROOT))

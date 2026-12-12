@@ -33,6 +33,8 @@ After repositioning, a higher approach followed by a Cartesian descent kept the 
 
 Two field trials used this contact check. The first reached the low observation pose with the jaws visibly displaced from their projections. The second used a locally reviewed image correction and reached the bottle with open jaws on either side. The initial wide stroke displaced the bottle and the trial stopped before the pinch. Both recordings remain available for approach evaluation. The fixed wrist camera clipped the pinch area in both cases.
 
+The exterior bottle rule now pauses between short increments of the wide stroke. It compares three new overhead frames to the rim before the stroke and stops further closing when both patch sizes agree on a persistent displacement. Low confidence goes to the visual review gate. Replay of the recorded displacement flagged it by frame 1090, before the wide-stage review at frame 1093. The displacement check still needs a live trial on the arm.
+
 ## Vinyl knot field observations
 
 The first raised-knot attempt aligned laterally but did not lift the film. The retry reused the supervised board-plane adjustment in a fresh scene, descended farther, and passed the two-camera lift check. The modeled clearance at full closure was 8.9 mm in that retry. The reviewer corrected the red-pad approach twice. After a review timeout, the vinyl was still held above the pad. The release resumed from a freshly checked pose. The operator confirmed first contact inside red. The camera sequence showed the film springing toward the right edge after separation and did not resolve the contact point.
@@ -56,6 +58,8 @@ The latest offline paper evaluation covered 16 examples across 14 trial groups. 
 `learn_worker.py` runs beside the archived labels and training scripts inside a separate directory under the Pi Test1 runtime root. Give it a run duration and a verified bundle path. It imports explicit lift decisions from completed trials while the robot is stopped, preserving prior review labels. When new labels are available it rebuilds the index and runs the offline evaluation. The resulting model stays in the worker directory.
 
 When a visual check stops the trial before a completed grip, the worker archives the overhead and wrist pair at that check and indexes the approach outcome. These frames feed approach evaluation separately from the lift labels.
+
+The same archive records a stop from the wide-stroke displacement check with `decision_source: automatic_guard`, so a later review can distinguish the stop from a manually reviewed outcome.
 
 An initially positive lift can be marked `grasp_evidence_uncertain` at a later review in the same attempt. The learner excludes that lift and withdraws its provisional label if it was already collected. This matters when a thin piece of vinyl appears to rise against the jaws but a small base-only movement reveals that the piece stayed on the board.
 

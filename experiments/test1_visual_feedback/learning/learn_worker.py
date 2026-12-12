@@ -18,8 +18,10 @@ def append_reviewed_trials(runtime, dataset, records):
         group = str(log.parent.relative_to(runtime))
         if events[-1]["event"] == "stopped" and not any(event["event"] == "grip" for event in events):
             phases = {"descent", "descent_midway", "preclose", "wide_close", "staged_close"}
-            stop = next((event for event in reversed(events) if event["event"] == "visual_decision"
-                         and event.get("action") == "stop" and event.get("phase") in phases), None)
+            stop = next((event for event in reversed(events) if event.get("phase") in phases and (
+                event["event"] == "approach_guard"
+                or (event["event"] == "visual_decision" and event.get("action") == "stop")
+            )), None)
             dest = dataset / "raw" / group
             if stop is not None and not (dest / "log.jsonl").exists():
                 frame = stop["frame"]

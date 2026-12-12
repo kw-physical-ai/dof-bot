@@ -27,6 +27,27 @@ GRIP = {"paper": 117, "vinyl": 160, "plastic": 124}
 BOTTLE_EXTERIOR_WRIST = 65
 
 
+def bottle_rim_shift(reference, current, pixel):
+    """Return a displacement only when two patch sizes agree on the observed rim."""
+    x, y = (round(v) for v in pixel)
+    margin = 16
+    shifts = []
+    for radius in (12, 16):
+        extent = radius + margin
+        template = reference[y-radius:y+radius+1, x-radius:x+radius+1]
+        search = current[y-extent:y+extent+1, x-extent:x+extent+1]
+        if template.shape != (2*radius+1,)*2 or search.shape != (2*extent+1,)*2:
+            return None
+        _, score, _, location = cv2.minMaxLoc(cv2.matchTemplate(search, template, cv2.TM_CCOEFF_NORMED))
+        shift = np.asarray(location) - margin
+        if not np.isfinite(score) or score < .82 or np.any(np.abs(shift) == margin):
+            return None
+        shifts.append(shift)
+    if np.linalg.norm(shifts[0] - shifts[1]) > 3:
+        return None
+    return np.mean(shifts, axis=0)
+
+
 class FrameStream:
     """Own the CSI camera for the trial and index every decoded frame."""
     def __init__(self, out, reference, pickup, pad, wrist=False):
@@ -124,14 +145,17 @@ class FrameStream:
             with self.condition:
                 self.condition.notify_all()
 
-    def capture(self, path):
+    def fresh(self):
         with self.condition:
             previous = self.index
             if not self.condition.wait_for(lambda: self.index > previous or self.error is not None, timeout=5):
                 raise Stop("CSI stream did not provide a fresh frame")
             if self.error is not None:
                 raise Stop(f"CSI frame stream failed: {self.error}")
-            image, jpg, self.saved_index = self.latest
+            return self.latest
+
+    def capture(self, path):
+        image, jpg, self.saved_index = self.fresh()
         path.write_bytes(jpg)
         return image.copy()
 
@@ -159,6 +183,7 @@ class RuleRunner(Runner):
 
     frames_by_name = None
     active_grasp = None
+    active_pickup = None
     jaw_authorized = False
     visual_shift = None
 
@@ -191,6 +216,8 @@ class RuleRunner(Runner):
                     raise Stop("Bottle neck exterior is not visibly flanked by both fingers")
                 if full_close_gap < 3:
                     raise Stop(f"{material}: the full jaw stroke would cross the clearance floor")
+                if material == "plastic":
+                    q = self.bottle_wide_close(q, self.active_pickup)
                 return [*q[:5], target[5]]
             if decision["action"] != "adjust" or attempt == 2:
                 raise Stop(f"{material}: fingers and object were not aligned")
@@ -225,6 +252,33 @@ class RuleRunner(Runner):
             self.visual_shift = shift if self.visual_shift is None else self.visual_shift + shift
         raise Stop("Visual alignment limit reached")
 
+    def bottle_wide_close(self, joints, pickup):
+        """Watch the rim between short increments of the wide closing stroke."""
+        initial, _, frame_index = self.stream.fresh()
+        reference = cv2.cvtColor(initial, cv2.COLOR_BGR2GRAY)
+        current = joints
+        for jaw in range(joints[5], 95, 12):
+            step = min(jaw + 12, 95)
+            current = self.write([*current[:5], step], 300)
+            shifts = []
+            for _ in range(3):
+                image, _, last_frame = self.stream.fresh()
+                shift = bottle_rim_shift(reference, cv2.cvtColor(image, cv2.COLOR_BGR2GRAY), pickup)
+                shifts.append(None if shift is None else shift.tolist())
+            self.log("bottle_rim_watch", material="plastic", frame_start=frame_index,
+                     frame_end=last_frame, jaw=step, rim_shifts_px=shifts)
+            if all(s is not None and np.linalg.norm(s) >= 5 for s in shifts):
+                _, frame = self.frame("plastic_wide_displaced")
+                self.log("approach_guard", material="plastic", phase="wide_close", frame=frame,
+                         reason="Persistent rim displacement during the wide stroke")
+                raise Stop("The bottle rim shifted before the pinch")
+            if any(s is None or np.linalg.norm(s) >= 5 for s in shifts):
+                _, frame = self.frame("plastic_wide_uncertain")
+                review = self.visual_gate("wide_close", frame, measured=current, material="plastic")
+                if review["action"] != "proceed":
+                    raise Stop("The bottle rim was obscured or moved during the wide stroke")
+        return current
+
     def goto(self, goal, *args, **kwargs):
         if self.visual_shift is not None and kwargs.get("tag") == f"{self.active_grasp}_lift":
             xyz = np.array(self.arm.measure(goal)["gripping_point_mm"])
@@ -233,6 +287,7 @@ class RuleRunner(Runner):
 
     def grasp(self, name, pixel, pickup_xy=None):
         self.active_grasp = name
+        self.active_pickup = pixel
         self.jaw_authorized = False
         self.visual_shift = None
         self.final_grip_resistance = False
@@ -256,6 +311,7 @@ class RuleRunner(Runner):
             auto.CLOSED_TIP_MM = original_tip_height
             GRASP_HISTORY[name] = original_seeds
             self.active_grasp = None
+            self.active_pickup = None
 
     def write(self, target, ms):
         if self.active_grasp and target[5] >= GRIP[self.active_grasp]:
