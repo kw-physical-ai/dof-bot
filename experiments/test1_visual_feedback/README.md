@@ -35,6 +35,8 @@ The first raised-knot attempt aligned laterally but did not lift the film. The r
 
 Use `reviewed_pickup_xy` only for a point reviewed against the current scene. Automatic plan generation includes that point when calculating the hover and route. The `resume_vinyl_release` plan is for an interrupted carry with the film still visibly held. It also requires the measured starting position, a fresh reference image, and an unobstructed red-pad corner for preflight.
 
+To test a random physical relocation, add a `relocation_seed` and the image rectangle `empty_relocation_bounds` to the annotations. The planner samples reachable positions inside that rectangle. The field runner checks the reviewed scene, requires a confirmed lift, and records release and a separate relocation decision. A relocation supplies a new pickup for the next sorting trial. It contributes zero scored transfers to the color pads.
+
 ## Evaluate offline
 
 Keep field recordings under `learning/raw` and review labels in `learning/reviewed.json`. Each label contains the relative result folder, lift JPEG filename, whether the object lifted, and whether the first contact was inside the destination. Use JSON `null` for an unconfirmed placement. Run `prepare_grasp_data.py` before `train_visual_lift.py`. The latter evaluates paper lifts with entire trial groups held out. Use `--bundle` and `--dataset` when running it from a separate checkout. Supply `--fallback-camera` if older runs lack calibration and the bundle holds it at a different path.

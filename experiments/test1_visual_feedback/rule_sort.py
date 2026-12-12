@@ -383,6 +383,30 @@ def check_hover(runner, name, xyz):
     raise Stop(f"{name}: no hover with adequate modeled clearance")
 
 
+def plan_relocation(runner, name, seed, bounds):
+    rng = np.random.default_rng(seed)
+    grip = GRIP[name]
+    left, top, right, bottom = bounds
+    for _ in range(64):
+        radius, angle = rng.uniform(140, 195), rng.uniform(-30, 30)
+        theta = np.radians(angle)
+        xy = radius * np.array([np.cos(theta), np.sin(theta)])
+        level = runner.canvas(xy)
+        pixel = project([*xy, level], runner.cam)
+        if not (left <= pixel[0] <= right and top <= pixel[1] <= bottom):
+            continue
+        initial = [90 + angle, 90, 20, 20, 90, grip]
+        try:
+            pose = runner.ik([*xy, level + 72], initial, grip)
+            if runner.finger_gap(pose) < 18:
+                continue
+            runner.ik([*xy, level + 112], pose, grip)
+        except ValueError:
+            continue
+        return {"xy": xy.round(1).tolist(), "pixel": pixel.round(1).tolist(), "angle": float(angle)}
+    raise Stop("No reachable random location in the reviewed empty area")
+
+
 def plan(args):
     runner = make_runner(args)
     annotations = load(args.annotations)
@@ -418,6 +442,10 @@ def plan(args):
         "routes": routes,
         "hover": {k: check_hover(runner, k, v) for k, v in points.items()},
     }
+    if "relocation_seed" in annotations:
+        result["relocation"] = plan_relocation(runner, routes[0]["order"][0],
+                                                annotations["relocation_seed"],
+                                                annotations["empty_relocation_bounds"])
     print(json.dumps(result, indent=2))
 
 
@@ -478,25 +506,29 @@ def release_pose(runner, material, pad, grip, opening):
             raise Stop(f"{material}: placement approach was not visually verified")
         current = np.array(runner.arm.measure(measured)["gripping_point_mm"])
         # The reviewer supplies an estimated board-plane contact point, using both views.
-        observed = np.asarray(decision.get("contact_pixel"), dtype=float)
+        observed = np.asarray(decision.get("contact_pixel", pad), dtype=float)
         if observed.shape != (2,) or not np.isfinite(observed).all():
             raise Stop("Placement correction requires a visible estimated contact point")
         height = runner.canvas(current[:2])
         shift = camera_point(pad, height, runner.cam) - camera_point(observed, height, runner.cam)
         length = np.linalg.norm(shift[:2])
-        if not np.isfinite(length) or length < 2:
+        lower_mm = decision.get("lower_mm", 0)
+        if (not isinstance(lower_mm, (int, float)) or not np.isfinite(lower_mm)
+                or not 0 <= lower_mm <= 12):
+            raise Stop("Invalid placement height correction")
+        if not np.isfinite(length) or (length < 2 and lower_mm < 2):
             raise Stop("Invalid placement correction")
-        shift *= min(1., 20. / length)
+        shift *= min(1., 20. / max(length, 1.))
         shift[2] = 0.
         above = np.array([0., 0., 30.])
         try:
             retract = runner.ik(current + above, measured, grip)
             cross = runner.ik(current + above + shift, retract, grip)
-            corrected = runner.ik(current + shift, cross, grip)
+            corrected = runner.ik(current + shift - [0., 0., lower_mm], cross, grip)
         except ValueError as error:
             raise Stop(f"{material}: no reachable placement correction") from error
         runner.log("placement_correction", material=material, contact_px=observed,
-                   shift_mm=shift.round(1), target=corrected)
+                   shift_mm=shift.round(1), lower_mm=lower_mm, target=corrected)
         runner.goto(retract, min_gap=12, chunk=3, tag=f"{material}_placement_raise")
         runner.goto(cross, min_gap=25, chunk=3, tag=f"{material}_placement_shift")
         runner.goto(corrected, min_gap=12, chunk=3, tag=f"{material}_placement_lower")
@@ -543,6 +575,31 @@ def execute(args, runner, reference, selected, spec):
             runner.home(f"{name}_empty")
             raise Stop(f"{name}: the image did not confirm that the object was lifted")
         runner.pitch = None
+        if "relocation" in spec:
+            destination = spec["relocation"]
+            xy = destination["xy"]
+            level = runner.canvas(xy)
+            hover = runner.ik([*xy, level + 112],
+                              [90 + destination["angle"], 90, 20, 20, 90, grip], grip)
+            place = runner.ik([*xy, level + 72], hover, grip)
+            current = runner.rig.read()
+            carry = [*HOME[1:5], grip]
+            runner.goto([current[0], *carry], min_gap=27, tag="relocate_raise")
+            runner.goto([hover[0], *carry], min_gap=27, tag="relocate_turn")
+            runner.goto(hover, min_gap=27, tag="relocate_hover")
+            runner.goto(place, min_gap=18, tag="relocate_lower")
+            point = destination["pixel"]
+            opening = release_pose(runner, name, point, grip, placement_poses(name, grip)[-1][5])
+            video = record_release(runner, name, opening)
+            runner.home("relocate_return")
+            _, saved = runner.frame(f"{name}_relocated")
+            review = runner.visual_gate("relocation", saved, material=name, video=video, destination_px=point)
+            confirmed = review["action"] == "proceed"
+            runner.log("relocation_result", material=name, after=saved, expected_px=point, confirmed=confirmed)
+            if not confirmed:
+                raise Stop("The random relocation could not be verified")
+            runner.log("result", placed=[], count=0, relocated=[name])
+            return
         poses = placement_poses(name, grip)
         if "drop_pixel" in spec:
             point = camera_point(spec["drop_pixel"], runner.canvas([0, 0]), runner.cam)
@@ -617,6 +674,8 @@ def run(args):
             if max(abs(a-b) for a,b in zip(initial, spec["start_joints"])) > 3:
                 raise Stop(f"Start pose changed: {initial}")
             before, frame = runner.frame("preflight")
+            if "relocation" in spec and not same_patch(reference, before, spec["relocation"]["pixel"]):
+                raise Stop("The reviewed random destination changed")
             for name in selected:
                 if not same_patch(reference, before, spec["objects"][name]):
                     raise Stop(f"{name}: object changed since visual identification")
