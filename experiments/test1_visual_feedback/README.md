@@ -35,8 +35,8 @@ Use `reviewed_pickup_xy` only for a point reviewed against the current scene. Au
 
 ## Evaluate offline
 
-Keep field recordings under `learning/raw` and review labels in `learning/reviewed.json`. Each label contains the relative result folder, lift JPEG filename, whether the object lifted, and whether the first contact was inside the destination. Use JSON `null` for an unconfirmed placement. Run `prepare_grasp_data.py` before `train_visual_lift.py`. The latter evaluates paper lifts with entire trial groups held out.
+Keep field recordings under `learning/raw` and review labels in `learning/reviewed.json`. Each label contains the relative result folder, lift JPEG filename, whether the object lifted, and whether the first contact was inside the destination. Use JSON `null` for an unconfirmed placement. Run `prepare_grasp_data.py` before `train_visual_lift.py`. The latter evaluates paper lifts with entire trial groups held out. Use `--bundle` and `--dataset` when running it from a separate checkout. Supply `--fallback-camera` if older runs lack calibration and the bundle holds it at a different path.
 
-The latest offline paper evaluation covered 14 examples across 12 trial groups. The image model got 8 right and the jaw-resistance rule got 14 right on this dataset. The field runner still requires a visual lift decision. Raw recordings and field configuration stay in the field bundle.
+The latest offline paper evaluation covered 15 examples across 13 trial groups. The image model got 8 right and the jaw-resistance rule got 15 right on this dataset. The field runner still requires a visual lift decision. Raw recordings and field configuration stay in the field bundle.
 
 `replay_motion.py` scans the indexed overhead and wrist recordings in a Test1 runtime directory. For each review window it reports the frame numbers with the largest image changes. These are the first frames to inspect for displacement or separation. Arm movement and occlusion can also change the image, so the scores are review cues.
