@@ -412,44 +412,89 @@ def plan_relocation(runner, name, seed, bounds, avoid_pixels=()):
 def plan(args):
     runner = make_runner(args)
     annotations = load(args.annotations)
-    points = {name: runner.target_xyz(name, pixel, np.zeros(2))[0]
-              for name, pixel in annotations["objects"].items()}
+    objects = annotations["objects"]
+    overrides = {}
     for name, xy in annotations.get("reviewed_pickup_xy", {}).items():
         point = np.asarray(xy, dtype=float)
-        if name not in points or point.shape != (2,) or not np.isfinite(point).all():
+        if name not in objects or point.shape != (2,) or not np.isfinite(point).all():
             raise Stop("The reviewed pickup must provide finite board-plane coordinates for a selected object")
-        points[name][:2] = point
+        overrides[name] = point
     image = cv2.imread(str(args.before))
     if image is None:
         raise Stop("Plan image unreadable")
-    pad_pixels = annotations.get("known_pad_pixels")
-    if pad_pixels is None:
-        pad_pixels = destinations(image, need={COLORS[name] for name in points})
-    for name in points:
+    radius = annotations.get("workspace_radius_mm")
+    if radius is not None:
+        origin = np.asarray(runner.cam.get("radial_origin_xy_mm"), dtype=float)
+        if (not isinstance(radius, (int, float)) or not math.isfinite(radius) or radius <= 0
+                or origin.shape != (2,) or not np.isfinite(origin).all()):
+            raise Stop("A workspace radius requires a positive radius and a calibrated origin")
+    polygon = None
+    if "workspace_polygon_px" in annotations:
+        polygon = np.asarray(annotations["workspace_polygon_px"], dtype=np.float32)
+        if (polygon.ndim != 2 or polygon.shape[1] != 2 or len(polygon) < 3
+                or not np.isfinite(polygon).all() or cv2.contourArea(polygon) == 0):
+            raise Stop("A workspace polygon requires at least three finite points enclosing an area")
+    known_pads = annotations.get("known_pad_pixels")
+    points, pads, pad_pixels, hover, skipped = {}, {}, {}, {}, {}
+    height, width = image.shape[:2]
+    for name, pickup in objects.items():
         color = COLORS[name]
-        if "relocation_seed" not in annotations:
-            pad_near(image, color, pad_pixels[color])
-    pads = {}
-    for name in points:
-        pixel = pad_pixels[COLORS[name]]
-        xy = camera_point(pixel, NOMINAL_PLANE, runner.cam)[:2]
-        for _ in range(3):
-            xy = camera_point(pixel, runner.canvas(xy), runner.cam)[:2]
+        try:
+            if not (15 <= pickup[0] < width - 15 and 15 <= pickup[1] < height - 15):
+                raise Stop("pickup is outside the observable image area")
+            if polygon is not None and cv2.pointPolygonTest(polygon, tuple(pickup), False) < 0:
+                raise Stop("pickup is outside the surveyed board polygon")
+            point = runner.target_xyz(name, pickup, np.zeros(2))[0]
+            if name in overrides:
+                point[:2] = overrides[name]
+            if radius is not None and math.dist(point[:2], origin) > radius:
+                raise Stop("pickup is outside the annotated workspace")
+            hover_pose = check_hover(runner, name, point)
+            choices = known_pads if known_pads is not None else destinations(image, need={color})
+            if color not in choices:
+                raise Stop(f"{color} pad is unavailable")
+            pixel = choices[color]
+            if not (0 <= pixel[0] <= width - 1 and 0 <= pixel[1] <= height - 1):
+                raise Stop(f"{color} pad is outside the image area")
+            if "relocation_seed" not in annotations:
+                pad_near(image, color, pixel)
+            xy = camera_point(pixel, NOMINAL_PLANE, runner.cam)[:2]
+            for _ in range(3):
+                xy = camera_point(pixel, runner.canvas(xy), runner.cam)[:2]
+        except (Stop, ValueError) as error:
+            skipped[name] = str(error)
+            continue
+        points[name] = point
         pads[name] = xy
+        pad_pixels[color] = pixel
+        hover[name] = hover_pose
     start_xyz = runner.arm.measure(annotations["start_joints"])["gripping_point_mm"]
-    routes = route(start_xyz[:2], {k: v[:2] for k, v in points.items()}, pads)
+    relocation = None
+    while points:
+        routes = route(start_xyz[:2], {k: v[:2] for k, v in points.items()}, pads)
+        if "relocation_seed" not in annotations:
+            break
+        name = routes[0]["order"][0]
+        try:
+            relocation = plan_relocation(runner, name, annotations["relocation_seed"],
+                                         annotations["empty_relocation_bounds"],
+                                         annotations.get("avoid_relocation_pixels", ()))
+        except Stop as error:
+            skipped[name] = str(error)
+            del points[name], pads[name], pad_pixels[COLORS[name]], hover[name]
+            continue
+        break
+    else:
+        routes = []
     result = {
         **annotations, "pads": {k: v for k, v in pad_pixels.items()},
         "points": {k: v.round(1).tolist() for k, v in points.items()},
         "pickup_pad_distance_mm": {k: round(math.dist(v[:2], pads[k]), 1) for k, v in points.items()},
         "routes": routes,
-        "hover": {k: check_hover(runner, k, v) for k, v in points.items()},
+        "hover": hover, "skipped": skipped,
     }
-    if "relocation_seed" in annotations:
-        result["relocation"] = plan_relocation(runner, routes[0]["order"][0],
-                                                annotations["relocation_seed"],
-                                                annotations["empty_relocation_bounds"],
-                                                annotations.get("avoid_relocation_pixels", ()))
+    if relocation is not None:
+        result["relocation"] = relocation
     print(json.dumps(result, indent=2))
 
 
@@ -645,6 +690,8 @@ def execute(args, runner, reference, selected, spec):
 
 def run(args):
     spec = load(args.annotations)
+    if not spec.get("routes") or not spec["routes"][0].get("order"):
+        raise Stop("No eligible pickup in this plan")
     # Paper-only empirical downstroke is not part of this process.
     auto.JOINT34_EXTRA_DEG = 0
     reference = cv2.imread(str(args.before))
