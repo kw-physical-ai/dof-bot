@@ -89,6 +89,8 @@ Review of paired overhead and wrist frames after movement confirmed retention in
 
 `trial_queue.py` reads the watcher output and completed trials under the Test1 runtime. It prepares one test for the existing single-transfer launcher. A verified relocation at the observed pickup takes priority for sorting. Two stopped trials at the same pickup defer that site while other candidates remain eligible. The queue binds the plan, reference image and runner hashes in `ready.json` and expires the observation after 50 seconds by default. It does not issue motor commands. A queued launch keeps the stop marker set through a two-camera `prestart` review. The review must confirm the work area is clear, and the runner then rechecks the scene and marker before enabling motion.
 
+`trial_dispatch.py` copies a valid current queue bundle into a new trial directory and opens that preflight on the Pi. It checks the release manifest and rejects stale, altered or previously dispatched bundles. When a trial stops before acquisition, it defers the same pickup site until the scene has changed. The dispatcher supplies no visual approvals and uses the same runner and camera checks as a manual launch.
+
 ## Randomized simulation campaign
 
 `sim/campaign.py` continues training on newly randomized three-material scenes until its time limit. It checks separate held-out scenes at three error levels after each batch and writes a candidate model. Simulated items beyond the reachable workspace are skipped, and credit is based on first contact inside the correct pad. The campaign drives the synthetic camera and geometry only. Its candidate stays separate from the field controller.
