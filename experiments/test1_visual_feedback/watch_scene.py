@@ -88,6 +88,11 @@ def observe(args, first, second, joints, scratch, updates=None, recent=()):
     scenes = [image_features(first), image_features(second)]
     registered = base.get("workspace_footprint_pixels", {})
     overrides = base.get("reviewed_pickup_xy", {})
+    memory = []
+    if getattr(args, "learn_pickups", False):
+        from pickup_memory import successful_pickups
+        camera = base.get("camera_override") or load(args.camera)
+        memory = successful_pickups(args.relocation_root, camera)
     annotations = {key: base[key] for key in ("workspace_polygon_px", "workspace_radius_mm", "camera_override")
                    if key in base}
     annotations.update(objects={}, workspace_footprint_pixels={}, reviewed_pickup_xy={},
@@ -160,6 +165,12 @@ def observe(args, first, second, joints, scratch, updates=None, recent=()):
             continue
         if override is not None:
             annotations["reviewed_pickup_xy"][name] = override
+        elif memory:
+            from pickup_memory import reuse_pickup
+            learned = reuse_pickup(memory, name, pixel, scenes, camera)
+            if learned is not None:
+                annotations["reviewed_pickup_xy"][name] = learned["xy"]
+                tracks[name]["pickup_memory_trial"] = learned["trial"]
         if footprint is not None:
             annotations["workspace_footprint_pixels"][name] = [foot + now - old for foot, now, old in
                                                                zip(footprint, pixel, pickup)]
@@ -243,11 +254,14 @@ def main():
     parser.add_argument("--relocation", action="append", type=Path, default=[])
     parser.add_argument("--relocation-root", type=Path)
     parser.add_argument("--plan-relocation", action="store_true")
+    parser.add_argument("--learn-pickups", action="store_true")
     parser.add_argument("--seconds", type=int, default=0)
     parser.add_argument("--interval", type=int, default=20)
     args = parser.parse_args()
     if args.seconds < 0 or args.interval < 5 or (args.frames and args.seconds):
         parser.error("Replay uses one frame pair. Live observation requires a nonnegative duration and an interval of at least five seconds.")
+    if args.learn_pickups and args.relocation_root is None:
+        parser.error("Pickup memory requires the trial runtime (--relocation-root).")
     args.out.mkdir(parents=True, exist_ok=True)
     deadline = time.monotonic() + args.seconds
     previous = None
