@@ -257,13 +257,20 @@ class RuleRunner(Runner):
         self.log("visual_review", phase=phase, frame=frame, response=review.name,
                  overhead_image_index=overhead, wrist_image_index=wrist, **context)
         expires = min(self.deadline, time.monotonic() + 60)
+        revision = STOP.stat().st_mtime_ns if stopped and STOP.is_file() else None
         while time.monotonic() < expires and STOP.exists() == stopped:
+            if stopped and STOP.stat().st_mtime_ns != revision:
+                raise Stop(f"{phase}: the stop marker changed during visual review")
             if review.is_file():
                 decision = load(review)
                 if decision.get("action") in {"proceed", "adjust", "stop"}:
                     self.log("visual_decision", phase=phase, frame=frame, **decision)
                     return decision
             time.sleep(.25)
+        if stopped:
+            if STOP.is_file() and STOP.stat().st_mtime_ns == revision:
+                raise Stop(f"{phase}: visual review timed out")
+            raise Stop(f"{phase}: the stop marker changed during visual review")
         raise Stop(f"{phase}: no visual decision before stop or timeout")
 
     def confirm_close(self, target):

@@ -107,7 +107,9 @@ For paper, the lift review now includes both the elevated jaw error and the orig
 
 `trial_queue.py` reads the watcher output and completed trials under the Test1 runtime. It prepares one test for the existing single-transfer launcher. A verified relocation at the observed pickup takes priority for sorting. Two stopped trials at the same pickup defer that site while other candidates remain eligible. The queue binds the plan, reference image and runner hashes in `ready.json` and expires the observation after 50 seconds by default. It does not issue motor commands. A queued launch keeps the stop marker set through a two-camera `prestart` review. The review must confirm the work area is clear, and the runner then rechecks the scene and marker before enabling motion.
 
-`trial_dispatch.py` copies a valid current queue bundle into a new trial directory and opens that preflight on the Pi. It checks the release manifest and rejects stale, altered or previously dispatched bundles. When a trial stops before acquisition, it defers the same pickup site until the scene has changed. The dispatcher supplies no visual approvals and uses the same runner and camera checks as a manual launch.
+`trial_dispatch.py` copies a valid current queue bundle into a new trial directory and opens that preflight on the Pi. It checks the release manifest and rejects stale, altered or previously dispatched bundles. A start review that expires without a decision can reopen once at the same site after two minutes and a fresh observation. A changed stop marker or another preflight failure defers the site until the scene changes. The dispatcher supplies no visual approvals and uses the same runner and camera checks as a manual launch.
+
+An end-to-end replay on the Pi used the archived vinyl recordings to produce a relocation bundle, reacquire the relocated item and produce its sort bundle, then wait when the resting item fell outside the pickup area. The replay verified both bundle hashes through the dispatcher without sending motor commands.
 
 ## Randomized simulation campaign
 

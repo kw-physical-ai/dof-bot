@@ -12,6 +12,9 @@ import tempfile
 import time
 
 
+STOP = Path("/tmp/test1_paper_live.stop")
+
+
 def verified_job(queue):
     receipt = json.loads((queue / "ready.json").read_text())
     if receipt["status"] != "ready":
@@ -36,37 +39,53 @@ def verified_job(queue):
                    "plan_sha256": receipt["plan_sha256"]}
 
 
-def dispatch(args, job):
-    files, site = job
+def preflight_attempt(args, site):
     # A stop before acquire does not count as a grasp failure. Reopen that preflight
     # only after the pickup has moved or an actual trial has progressed past acquire.
     if args.journal.is_file():
         previous = json.loads(args.journal.read_text())
         if previous["plan_sha256"] == site["plan_sha256"]:
-            return {"status": "bundle_already_dispatched", **site}
+            return 0, "bundle_already_dispatched"
         same_site = (previous["material"] == site["material"] and previous["action"] == site["action"]
                      and math.dist(previous["pixel"], site["pixel"]) <= 8)
         log = args.runtime / previous["trial"] / "results/log.jsonl"
         if same_site:
             events = [json.loads(line) for line in log.read_text().splitlines()] if log.is_file() else []
             if not any(row["event"] == "acquire" for row in events):
-                return {"status": "preflight_already_attempted", **site}
-    stop = Path("/tmp/test1_paper_live.stop")
-    if not stop.is_file():
+                attempt = previous.get("preflight_attempt", 1)
+                last = events[-1] if events else {}
+                if (attempt == 1 and last.get("event") == "stopped"
+                        and last.get("reason") == "prestart: visual review timed out"
+                        and STOP.is_file() and STOP.stat().st_mtime_ns == previous.get("stop_revision")):
+                    if time.time() - log.stat().st_mtime < 120:
+                        return 0, "waiting_to_retry_preflight"
+                    return 2, None
+                return 0, "preflight_already_attempted"
+    return 1, None
+
+
+def dispatch(args, job):
+    files, site = job
+    attempt, blocked = preflight_attempt(args, site)
+    if blocked is not None:
+        return {"status": blocked, **site}
+    if not STOP.is_file():
         return {"status": "waiting_for_stop_marker"}
+    revision = STOP.stat().st_mtime_ns
     if subprocess.run(["pgrep", "-f", "[r]ule_sort.py"], stdout=subprocess.DEVNULL).returncode != 1:
         return {"status": "waiting_for_active_trial"}
     trial = Path(tempfile.mkdtemp(prefix="rule-sort.", dir=args.runtime))
     for name, contents in files.items():
         (trial / name).write_bytes(contents)
     temporary = args.journal.with_suffix(".tmp")
-    temporary.write_text(json.dumps(dict(site, trial=trial.name), indent=2) + "\n")
+    temporary.write_text(json.dumps(dict(site, trial=trial.name, preflight_attempt=attempt,
+                                         stop_revision=revision), indent=2) + "\n")
     temporary.replace(args.journal)
     command = [sys.executable, "-u", str(trial / "rule_sort.py"), "run",
                "--camera", str(args.camera.resolve()), "--canvas-map", str(args.canvas_map.resolve()),
                "--before", str(trial / "before.jpg"), "--annotations", str(trial / "plan.json"),
                "--out", str(trial / "results"), "--limit", "1"]
-    print(json.dumps({"status": "preflight_started", "trial": trial.name, **site}), flush=True)
+    print(json.dumps({"status": "preflight_started", "trial": trial.name, "attempt": attempt, **site}), flush=True)
     with (trial / "launcher.log").open("wb") as output:
         run = subprocess.Popen(command, cwd=args.release, stdin=subprocess.DEVNULL, stdout=output,
                                stderr=subprocess.STDOUT, start_new_session=True,
