@@ -383,7 +383,7 @@ def check_hover(runner, name, xyz):
     raise Stop(f"{name}: no hover with adequate modeled clearance")
 
 
-def plan_relocation(runner, name, seed, bounds):
+def plan_relocation(runner, name, seed, bounds, avoid_pixels=()):
     rng = np.random.default_rng(seed)
     grip = GRIP[name]
     left, top, right, bottom = bounds
@@ -394,6 +394,8 @@ def plan_relocation(runner, name, seed, bounds):
         level = runner.canvas(xy)
         pixel = project([*xy, level], runner.cam)
         if not (left <= pixel[0] <= right and top <= pixel[1] <= bottom):
+            continue
+        if any(math.dist(pixel, previous) < 35 for previous in avoid_pixels):
             continue
         initial = [90 + angle, 90, 20, 20, 90, grip]
         try:
@@ -425,7 +427,8 @@ def plan(args):
         pad_pixels = destinations(image, need={COLORS[name] for name in points})
     for name in points:
         color = COLORS[name]
-        pad_near(image, color, pad_pixels[color])
+        if "relocation_seed" not in annotations:
+            pad_near(image, color, pad_pixels[color])
     pads = {}
     for name in points:
         pixel = pad_pixels[COLORS[name]]
@@ -445,7 +448,8 @@ def plan(args):
     if "relocation_seed" in annotations:
         result["relocation"] = plan_relocation(runner, routes[0]["order"][0],
                                                 annotations["relocation_seed"],
-                                                annotations["empty_relocation_bounds"])
+                                                annotations["empty_relocation_bounds"],
+                                                annotations.get("avoid_relocation_pixels", ()))
     print(json.dumps(result, indent=2))
 
 
@@ -563,7 +567,8 @@ def execute(args, runner, reference, selected, spec):
         pixel = spec["objects"][name]
         pad_key = COLORS[name]
         before, frame = runner.frame(f"{name}_before")
-        pad = verify_pad(reference, before, pad_key, spec["pads"][pad_key])
+        pad = (spec["relocation"]["pixel"] if "relocation" in spec
+               else verify_pad(reference, before, pad_key, spec["pads"][pad_key]))
         if not same_patch(reference, before, pixel):
             raise Stop(f"{name}: the pickup scene or destination moved")
         runner.log("acquire", material=name, pixel=pixel, pad=pad, frame=frame)
@@ -579,13 +584,18 @@ def execute(args, runner, reference, selected, spec):
             destination = spec["relocation"]
             xy = destination["xy"]
             level = runner.canvas(xy)
-            hover = runner.ik([*xy, level + 112],
-                              [90 + destination["angle"], 90, 20, 20, 90, grip], grip)
-            place = runner.ik([*xy, level + 72], hover, grip)
             current = runner.rig.read()
-            carry = [*HOME[1:5], grip]
-            runner.goto([current[0], *carry], min_gap=27, tag="relocate_raise")
-            runner.goto([hover[0], *carry], min_gap=27, tag="relocate_turn")
+            wrist = current[4]
+            hover = runner.ik([*xy, level + 112],
+                              [90 + destination["angle"], 90, 20, 20, wrist, grip], grip)
+            place = runner.ik([*xy, level + 72], hover, grip)
+            carry = [*HOME[1:4], wrist, grip]
+            runner.goto([current[0], *carry], min_gap=27, chunk=3, tag="relocate_raise")
+            _, carried_frame = runner.frame(f"{name}_relocate_raised")
+            if runner.visual_gate("carry", carried_frame, material=name)["action"] != "proceed":
+                runner.home("relocate_early_loss")
+                raise Stop("The object slipped during the raised relocation approach")
+            runner.goto([hover[0], *carry], min_gap=27, chunk=3, tag="relocate_turn")
             runner.goto(hover, min_gap=27, tag="relocate_hover")
             runner.goto(place, min_gap=18, tag="relocate_lower")
             point = destination["pixel"]
@@ -682,7 +692,7 @@ def run(args):
                 if spec.get("resume_vinyl_release") is True:
                     if name != "vinyl" or not same_patch(reference, before, spec["visible_pad_corner"]):
                         raise Stop("The held vinyl or the red pad changed during recovery")
-                else:
+                elif "relocation" not in spec:
                     verify_pad(reference, before, COLORS[name], spec["pads"][COLORS[name]])
             runner.log("start", joints=initial, ordered=selected, frame=frame)
             STOP.unlink()
