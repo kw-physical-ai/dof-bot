@@ -804,6 +804,8 @@ def verify_pad(reference, current, color, expected):
 
 
 def record_release(runner, name, pose):
+    if name == "vinyl":
+        pose = [*pose[:5], HOME[5]]
     runner.stream.capture(runner.out / f"{name}_release_start.jpg")
     runner.log("release_start", material=name, video="frames.mjpeg")
     runner.goto(pose, min_gap=12, tag=f"{name}_release")

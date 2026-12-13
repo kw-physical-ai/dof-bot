@@ -96,7 +96,26 @@ def append_reviewed_trials(runtime, dataset, records):
             if any(event.get("grasp_evidence_uncertain") is True for event in subsequent[:next_lift]):
                 records[:] = [row for row in records if (row[0], row[1]) != (group, frame)]
                 continue
-            if (group, frame) in seen or Path(frame).name != frame:
+            if Path(frame).name != frame:
+                continue
+            held = decision["action"] == "proceed"
+            placed = False
+            if held:
+                verification = next((event for event in subsequent[:next_lift]
+                                     if event["event"] == "verify" and event.get("lift") == frame), None)
+                placed = None
+                if verification and verification.get("placement_confirmed") is True:
+                    placed = True
+                elif verification and any(event["event"] == "visual_decision"
+                        and event.get("phase") == "placement"
+                        and event.get("frame") == verification.get("after")
+                        and event.get("placement_outcome") == "missed"
+                        for event in subsequent[:next_lift]):
+                    placed = False
+            if (group, frame) in seen:
+                if held and placed is not None:
+                    records[:] = [row[:3] + [placed] if (row[0], row[1]) == (group, frame)
+                                  and row[2] is True and row[3] is None else row for row in records]
                 continue
             lift = next((event for event in events if event.get("frame") == frame
                          and event["event"] == "visual_review" and event.get("phase") == "lift"), None)
@@ -107,11 +126,6 @@ def append_reviewed_trials(runtime, dataset, records):
                          if event["event"] == "grip" and event.get("material") == material), None)
             if grip is None or Path(grip).name != grip:
                 continue
-            held = decision["action"] == "proceed"
-            placed = False
-            if held:
-                placed = next((True for event in events if event["event"] == "verify"
-                               and event.get("lift") == frame and event.get("placement_confirmed") is True), None)
             dest = dataset / "raw" / group
             dest.mkdir(parents=True, exist_ok=True)
             for name in ("log.jsonl", grip, frame):
