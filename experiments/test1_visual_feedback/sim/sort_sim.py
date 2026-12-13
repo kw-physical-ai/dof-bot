@@ -225,7 +225,8 @@ def episode(model, seed, training=False, baseline=False, trace=False, field_rule
                 verified = any(d["label"] == label and on_pad(d["xy"], label)
                                for d in inspect(items, rng, model["centers"]))
             event("verify",observed_on_pad=verified)
-            reward=2. if verified else -.5
+            # Only the identity and grasp outcome train the pickup policy.
+            reward = 2. if obj["kind"] == label else -1.
         else:
             failures[outcome]+=1
             if outcome=="floor_margin": reward=-5.

@@ -144,3 +144,16 @@ An end-to-end replay on the Pi used the archived vinyl recordings to produce a r
 For a reviewed plan, the field runner accepts `--limit 3` to follow the shortest eligible route in a single recording. The default is one transfer. Queued jobs, custom drops, recoveries and random relocations remain single-transfer operations. The operator reviews the initial scene with the stop marker set. Each subsequent pickup requires a return to home and a fresh object and pad check. An unverified placement stops the batch. A recovery is a separate trial and cannot complete the original timer.
 
 The overhead stream clock includes review and retry time. Each accepted release records its first-contact timestamp. Only a run with three distinct verified placements reports `within_180_seconds`. A contact at exactly 180 seconds qualifies. The field-rules simulation reports `all_three_by_180` at the third distinct correct contact, before the final verification delay. Simulated timing does not predict live review or servo latency.
+
+## Full-frame pickup proposals and fixed transfers
+
+Train the template bank with reviewed upright-bottle, paper and knotted-film scenes. Each trial directory needs a 640×480 overhead `before.jpg` and a `plan.json` with the corresponding `objects` pickup pixels. Use the neck rim and knot as labels. Keep validation layouts separate.
+
+```sh
+python scene_pickups.py bank.npz --train trial1 trial2 trial3
+python scene_pickups.py bank.npz --review first.jpg second.jpg
+```
+
+For the upright bottle measured on this board, add `--pickup-bank bank.npz --rim-height-mm 80` to the field watcher. This mode searches two fresh frames across the image. It reports a `proposal` for review only. It derives the bottle footprint using the plane and height estimate and omits old XY corrections. Check the actual height for a different bottle. Ambiguous, overlapping and unstable candidates are withheld. Vinyl folds can shift the apparent knot. Confirm the knot visually. The route score compares planar travel and does not certify obstacle clearance.
+
+After confirmed lift and retention, the standard transfer uses joint targets in `rule_sort.FIXED_DROPS`. Blue uses the verified paper pose. Red uses the corrected film release from the recording with first contact at (584, 296). Green retains the mirrored approach and lower pose pending a verified bottle release. The gripper holds its commanded angle through transit. The simulator rewards a correctly identified successful grasp. First contact remains a separate sorting metric. No trained policy writes servo targets directly.

@@ -67,6 +67,43 @@ def empty_landing_check(reference, images, bounds, workspace):
     return can_land
 
 
+def full_scene_plan(args, first, second, scratch, base, joints, pads):
+    from rule_sort import COLORS, camera_point, make_runner, project
+    from scene_pickups import review
+
+    with np.load(args.pickup_bank, allow_pickle=False) as bank:
+        hits = review(first, second, bank)
+    fresh = {key: base[key] for key in ("workspace_polygon_px", "workspace_radius_mm", "camera_override")
+             if key in base}
+    fresh.update(objects={}, known_pad_pixels=pads, start_joints=joints,
+                 workspace_footprint_pixels={}, reviewed_pickup_xy={})
+    for name, hit in hits.items():
+        if hit["status"] != "candidate" or COLORS[name] not in pads:
+            continue
+        pixel = hit["pixel"]
+        if not valid_scene_pixel(pixel) or any(math.dist(pixel, pad) < 50 for pad in pads.values()):
+            hit["status"] = "edge_or_pad"
+            continue
+        if name == "plastic":
+            if args.rim_height_mm is None:
+                hit["status"] = "needs_rim_height"
+                continue
+            runner = make_runner(args)
+            xy = [0, 0]
+            for _ in range(4):
+                z = runner.canvas(xy) + args.rim_height_mm
+                xy = camera_point(pixel, z, runner.cam)[:2]
+            footprint = project([*xy, runner.canvas(xy)], runner.cam)
+            fresh["workspace_footprint_pixels"][name] = footprint.tolist()
+            fresh["reviewed_pickup_xy"][name] = xy.tolist()
+        fresh["objects"][name] = pixel
+    path = scratch / "candidate-annotations.json"
+    path.write_text(json.dumps(fresh))
+    inputs = argparse.Namespace(annotations=path, before=second, out=scratch,
+                                camera=args.camera, canvas_map=args.canvas_map)
+    return {"tracks": hits, "proposal": plan(inputs), "status": "requires_visual_review"}
+
+
 def observe(args, first, second, joints, scratch, updates=None, recent=()):
     base = load(args.annotations)
     reference = cv2.imread(str(args.reference))
@@ -87,6 +124,9 @@ def observe(args, first, second, joints, scratch, updates=None, recent=()):
             pads[color] = matched[-1]
     if len(pads) < 2:
         raise Stop("Fewer than two fixed pad references matched the reviewed scene")
+
+    if getattr(args, "pickup_bank", None):
+        return full_scene_plan(args, first, second, scratch, base, joints, pads)
 
     reference_features = image_features(args.reference)
     scenes = [image_features(first), image_features(second)]
@@ -255,6 +295,8 @@ def main():
     for name in ("reference", "annotations", "camera", "canvas-map", "out"):
         parser.add_argument(f"--{name}", required=True, type=Path)
     parser.add_argument("--pad-reference", type=Path, help="Parked reference showing the destination sheets")
+    parser.add_argument("--pickup-bank", type=Path, help="Full-frame proposals for visual review only")
+    parser.add_argument("--rim-height-mm", type=float, help="Measured upright rim height above the board")
     parser.add_argument("--frames", nargs=2, type=Path)
     parser.add_argument("--relocation", action="append", type=Path, default=[])
     parser.add_argument("--relocation-root", type=Path)
@@ -263,6 +305,10 @@ def main():
     parser.add_argument("--seconds", type=int, default=0)
     parser.add_argument("--interval", type=int, default=20)
     args = parser.parse_args()
+    if args.rim_height_mm is not None and not (0 < args.rim_height_mm < 250):
+        parser.error("Invalid upright rim height")
+    if args.pickup_bank and (args.plan_relocation or args.learn_pickups):
+        parser.error("Full-frame proposals do not reuse a previous pickup or relocation")
     if args.seconds < 0 or args.interval < 5 or (args.frames and args.seconds):
         parser.error("Replay uses one frame pair. Live observation requires a nonnegative duration and an interval of at least five seconds.")
     if args.learn_pickups and args.relocation_root is None:

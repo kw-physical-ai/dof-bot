@@ -13,7 +13,7 @@ import time
 import cv2
 import numpy as np
 
-from paper_waypoints import HOME, placement_poses
+from paper_waypoints import HOME
 import test1_auto as auto
 from test1_auto import (
     APPROACH_JAW, COLORS, GRASP_HISTORY, HOVER, NOMINAL_PLANE, REF_DEPTH,
@@ -30,15 +30,29 @@ MOTION_REVIEWS = {"prestart", "descent", "preclose", "wide_close", "lift", "carr
 SETTLED_MOTION_REVIEWS = {"descent", "preclose", "carry"}
 
 
+# Joint 6 keeps the measured grasp until the final opening command.
+# The red waypoint includes the correction from verified contact at (584, 296).
+FIXED_DROPS = {
+    "paper": (((86, 21, 64, 70, 90),), 40),
+    "vinyl": (((32, 63, 24, 58, 90),), 60),
+    "plastic": (((151, 58, 30, 64, 91), (151, 56, 30, 64, 91)), 60),
+}
+
+
+def placement_poses(material, grip):
+    joints, opening = FIXED_DROPS[material]
+    return [[*q, grip] for q in joints] + [[*joints[-1], opening]]
+
+
 def review_scene_delta(reviewed, current):
     """Measure coherent color changes after compensating for camera exposure."""
     reference, latest = (
         cv2.GaussianBlur(image, (3, 3), 0).astype(np.float32) for image in (reviewed, current)
     )
-    low, mid, high = np.percentile(reference[::8, ::8], (15, 50, 85), axis=(0, 1))
-    next_low, next_mid, next_high = np.percentile(latest[::8, ::8], (15, 50, 85), axis=(0, 1))
-    gain = np.clip((next_high - next_low) / np.maximum(high - low, 12), .7, 1.4)
-    delta = latest - ((reference - mid) * gain + next_mid)
+    # Compensate only uniform exposure drift. Percentile contrast ratios
+    # flicker when the blue pad straddles the lower percentile cutoff.
+    diff = latest - reference
+    delta = diff - np.clip(np.median(diff[::8, ::8], axis=(0, 1)), -12, 12)
     mask = (np.abs(delta).max(axis=2) > 28).astype(np.uint8)
     mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), dtype=np.uint8))
     _, _, components, _ = cv2.connectedComponentsWithStats(mask)
