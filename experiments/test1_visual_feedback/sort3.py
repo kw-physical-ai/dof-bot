@@ -13,12 +13,14 @@ import time
 import cv2
 import numpy as np
 
+from wrist_center import trial_observation
+
 ROOT = Path(__file__).resolve().parent
 TITLE = "DOFBOT | Overhead + wrist | Q stops"
 PROMPTS = {
     "prestart": "All 3 targets correct, workspace clear, ready to stop?",
     "descent": "Clear to descend? Check both fingers and nearby objects.",
-    "wrist_center": "Click rim center on RIGHT. Y confirms measurement.",
+    "wrist_center": "Verify rim on RIGHT. Click to correct. Y confirms measurement.",
     "preclose": "Object between fingers? PET: BOTH tips outside neck. For A: click grip then target.",
     "wide_close": "Rim stable and both fingers still aligned?",
     "lift": "Object visibly lifted with fingers? Check both cameras.",
@@ -99,6 +101,17 @@ def review(event, folder, plan, release, score):
             raise ValueError("Incomplete video")
         index = min(frames, key=lambda n: abs(n-release))
     clicks = []
+    if phase == "wrist_center":
+        measurement = trial_observation(folder)
+        with (folder/"wrist-observations.jsonl").open("a") as out:
+            print(json.dumps(measurement), file=out)
+        score = measurement["status"]
+        if "center" in measurement:
+            clicks.append(measurement["center"])
+            score += f"   {clicks[0]}   score {measurement['min_score']:.2f}"
+    if phase == "prestart" and plan.get("wrist_only"):
+        score = "OBSERVE ONLY / no descent"
+
     def click(kind,x,y,flags,data):
         if kind != cv2.EVENT_LBUTTONDOWN or not 0 <= y < 480:
             return
@@ -120,8 +133,10 @@ def review(event, folder, plan, release, score):
                     cv2.drawMarker(image,(x,y),(0,150,255))
                     cv2.putText(image,label,(x,y-14),0,.6,(0,0,180),2)
             for x,y in clicks:
-                cv2.drawMarker(image,(x+(640 if phase=='wrist_center' else 0),y),(0,200,255))
+                cv2.drawMarker(image,(round(x)+(640 if phase=='wrist_center' else 0),round(y)),(0,200,255))
             action = PROMPTS.get(phase,"Unsupported: Q to stop")
+            if phase == "prestart" and plan.get("wrist_only"):
+                action = "Bottle marked, clear workspace and ready to stop?"
             if event.get("return_only"):
                 action = "Return only. Q to stop."
             extra = f"Contact frame {index} | Right: AFTER" if frames else score
@@ -225,7 +240,7 @@ def supervise(stream, stage, process):
         if kind in ("stopped","result","transfer_complete","acquire","release_start"):
             print(line.strip(),flush=True)
         if kind == "result":
-            success = e.get("count")==3
+            success = (e.get("count")==3 or (plan.get("wrist_only") and e.get("wrist_only") is True))
         if kind == "acquire":
             release = None
         if kind == "release_start":
@@ -240,6 +255,11 @@ def supervise(stream, stage, process):
         if kind == "grip":
             continue
         score = ""
+        if e["phase"] == "wrist_center":
+            first, second = e["wrist_pair"]
+            if first == second or second != name:
+                raise ValueError("Bad wrist pair")
+            download(path,folder,"wrist/"+first)
         if e["phase"] == "lift":
             score = score_lift(process,folder,events)
         if e["phase"] == "placement":
@@ -274,7 +294,7 @@ def stop():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode",choices=("check","run","stop"),nargs="?",default="check")
+    parser.add_argument("mode",choices=("check","run","stop","wrist"),nargs="?",default="check")
     mode = parser.parse_args().mode
     config = Path(os.environ["FIELD"])/"sort3-local.json"
     settings = json.loads(config.read_text())
@@ -313,7 +333,7 @@ def main():
         raise ValueError("Model57 installation incomplete")
     env = dict(os.environ,MODEL=settings.get("MODEL",str(bundle/"models/sorter49.npz")))
     print("두 카메라에서 세 물체와 색종이를 찾고 있습니다.", flush=True)
-    proc = sp.run(["bash","host_cycle.sh","batch"],env=env,stdout=sp.PIPE,text=True)
+    proc = sp.run(["bash","host_cycle.sh","wrist" if mode=="wrist" else "batch"],env=env,stdout=sp.PIPE,text=True)
     print(proc.stdout,flush=True)
     if proc.returncode:
         sys.exit("동작 보류. 색종이 세 장, 세운 병과 종이·비닐의 간격, 두 카메라 및 위 진단을 확인하세요.")
@@ -322,7 +342,12 @@ def main():
         print("3종 사전 검사 통과. 모터 동작 없음.")
         return
     cmd = [sys.executable,field/"test1.py","run","--rule-plan",plan,
-           "--rule-release",release,"--rule-limit","3","--pi-host-key-alias",os.environ["KEY_ALIAS"]]
+           "--rule-release",release,"--rule-limit","1" if mode=="wrist" else "3","--pi-host-key-alias",os.environ["KEY_ALIAS"]]
+    if mode == "wrist":
+        if json.loads(plan.read_text()).get("wrist_only") is not True:
+            raise ValueError("Expected wrist-only observation plan")
+        launch(cmd, plan, None)
+        return
     with worker(bundle) as process:
         if response(process) != "ready":
             raise RuntimeError("Model failed to initialize")

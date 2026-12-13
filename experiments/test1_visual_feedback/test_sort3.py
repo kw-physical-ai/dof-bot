@@ -38,3 +38,31 @@ class ConsoleTests(TestCase):
             index.write_text("".join(json.dumps(dict(frame=i+1,offset=i*2,bytes=2))+"\n"
                                     for i in range(3)))
             self.assertEqual(list(contact_frames(index,video,[2,3])),[(2,b"cd"),(3,b"ef")])
+
+
+class WristBoundaryTests(TestCase):
+    def test_extended_band_is_observation_only(self):
+        from unittest.mock import Mock
+        from rule_sort import RuleRunner, Stop, HOME
+        runner = Mock()
+        runner.rig.read.return_value = HOME
+        runner.goto.side_effect = RuntimeError("observation began")
+        with self.assertRaises(Stop):
+            RuleRunner.wrist_observation(runner, [69,368], [140.56,156.19], None)
+        with self.assertRaises(Stop):
+            RuleRunner.wrist_observation(runner, [69,368], [142,157], None, observation_only=True)
+        runner.goto.assert_not_called()
+        with self.assertRaisesRegex(RuntimeError, "observation began"):
+            RuleRunner.wrist_observation(runner, [69,368], [140.56,156.19], None, observation_only=True)
+
+    def test_wrist_only_returns_before_grasp(self):
+        from unittest.mock import Mock, patch
+        import rule_sort
+        runner = Mock()
+        runner.frame.return_value = (None,"before.jpg")
+        spec = dict(wrist_only=True, review_wrist_center=True, objects={"plastic":[69,368]},
+                    reviewed_pickup_xy={"plastic":[140.56,156.19]}, pads={"green":[22,390]})
+        with patch("rule_sort.verify_pad"), patch("rule_sort.same_patch",return_value=True):
+            rule_sort.execute(Mock(deadline=float("inf")), runner, None, ["plastic"], spec)
+        runner.wrist_observation.assert_called_once_with([69,368],[140.56,156.19],None,observation_only=True)
+        runner.grasp.assert_not_called()

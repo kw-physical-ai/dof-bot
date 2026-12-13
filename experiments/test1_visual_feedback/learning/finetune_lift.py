@@ -67,7 +67,10 @@ def main():
     frozen = backbone[:-1].requires_grad_(False)
     with torch.no_grad():
         if args.crop:
-            from lift_crops import crops
+            if __package__:
+                from .lift_crops import crops
+            else:
+                from lift_crops import crops
             views = []
             for i, frames in enumerate(paths):
                 if i < len(rows):

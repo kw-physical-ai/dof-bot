@@ -1,6 +1,8 @@
 # DOFBOT Test1 visual feedback
 
-[세 물체 분리 실행과 정지 방법](SORT3_KO.md) · `./Sort3.command check` · `./Sort3.command run`
+[59건 수집·학습·실물 검증 기록](EXPERIMENTS_KO.md) · [3종 실행과 정지](SORT3_KO.md)
+
+`./Sort3.command check` · `./Sort3.command run`
 
 [Mac에서 인식·학습하고 Pi에서 두 카메라와 로봇팔을 제어하는 실행 절차](HOST_PI_KO.md)
 

@@ -113,8 +113,8 @@ def train(dataset, output):
         report[name]={key:stats(y[idx],scores[idx]) for key,idx in masks.items()}
         print(name,report[name],flush=True)
         report[name]['scores']=scores.tolist()
-    # Evaluate per-material HOG on the same group folds. PET has only one
-    # positive group, so keep the shared model as an exploratory signal.
+    # Evaluate per-material HOG on the same group folds. PET has few
+    # positive groups, so keep the shared model as an exploratory signal.
     desc = np.stack(hog)
     specialized = {}
     hybrid = torch.tensor(report['fusion']['scores'],dtype=y.dtype)

@@ -28,7 +28,8 @@ def stage(source, dest, material=None, wrist_only=False, neck_fit=False):
     if "plastic" in plan["routes"][0]["order"]:
         x, y = plan["reviewed_pickup_xy"]["plastic"]
         yaw = 90 + math.degrees(math.atan2(y, x))
-        supported = 119 <= round(yaw-13) <= 132 and 195 <= math.hypot(x, y) <= 210
+        radius_limit = 211 if wrist_only else 210
+        supported = 119 <= round(yaw-13) <= 132 and 195 <= math.hypot(x, y) <= radius_limit
         if wrist_only and not supported:
             raise ValueError("Bottle outside calibrated wrist observation region")
         if supported:

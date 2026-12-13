@@ -1,5 +1,7 @@
 # Dofbot 준비
 
+[59건 수집·학습·실물 검증 기록](experiments/test1_visual_feedback/EXPERIMENTS_KO.md) · [3종 실행과 정지](experiments/test1_visual_feedback/SORT3_KO.md)
+
 [Mac에서 인식·학습하고 Pi에서 두 카메라와 로봇팔을 제어하는 실행 절차](experiments/test1_visual_feedback/HOST_PI_KO.md)
 
 **종이·플라스틱·비닐 학습 준비:** [수집부터 검수·학습·평가까지](TRAINING.md). CSI 기준 모델과 두 카메라 모델을 비교하고, 저장 영상에서 예측을 확인할 수 있습니다. 실제 자동 분리수거 성능은 별도 검증이 필요합니다.

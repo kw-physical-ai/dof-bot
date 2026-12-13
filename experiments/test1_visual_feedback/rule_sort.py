@@ -413,14 +413,16 @@ class RuleRunner(Runner):
                 self.return_open_grip()
             return {**decision, "reviewed_frame": frame}
 
-    def wrist_observation(self, pixel, xy, reference):
+    def wrist_observation(self, pixel, xy, reference, *, observation_only=False):
         """Supervised observation only. Do not equate the optical axis with the jaw axis."""
         q = self.rig.read()
         if max(abs(a-b) for a, b in zip(q, HOME)) > 3 or q[5] > 32:
             raise Stop("Wrist observation requires the open home pose")
         angle = 90 + math.degrees(math.atan2(xy[1], xy[0]))
         start = round(angle - 13)
-        if not 119 <= start <= 132 or not 195 <= math.hypot(*xy) <= 210:
+        # One extra mm for a dedicated open-jaw measurement only.
+        radius_limit = 211 if observation_only else 210
+        if not 119 <= start <= 132 or not 195 <= math.hypot(*xy) <= radius_limit:
             raise Stop("Outside the measured wrist observation region")
         self.goto([start, *q[1:]], min_gap=88, chunk=4, tag="observation_yaw")
         for shoulder in (144, 139, 134):
@@ -450,8 +452,13 @@ class RuleRunner(Runner):
                          wrist_yaw_deg=observed_yaw, overhead_yaw_deg=angle, observed_offset_deg=angle-measured[0])
                 self.return_open_grip()
                 self.open_trace = [self.rig.read()]
-                if abs(observed_yaw-angle) > 1.5 or abs(measured[1]-135) > 2:
-                    raise Stop("Wrist and overhead estimates disagree or view left calibration")
+                if abs(observed_yaw-angle) > 1.5:
+                    raise Stop("Wrist and overhead estimates disagree")
+                if abs(measured[1]-135) > 2 or math.hypot(*xy) > 210:
+                    if not observation_only:
+                        raise Stop("View outside calibrated grasp region")
+                    self.log("observation_only", grasp_calibrated=False, measured=measured,
+                             reason="Centered outside grasp calibration")
                 return
             if decision["action"] != "adjust" or attempt == 2:
                 raise Stop("Wrist observation not centered")
@@ -1381,7 +1388,8 @@ def execute(args, runner, reference, selected, spec):
         if not same_patch(reference, before, pixel):
             raise Stop(f"{name}: the pickup scene or destination moved")
         if name == "plastic" and spec.get("review_wrist_center") is True:
-            runner.wrist_observation(pixel, spec["reviewed_pickup_xy"][name], reference)
+            runner.wrist_observation(pixel, spec["reviewed_pickup_xy"][name], reference,
+                                     observation_only=spec.get("wrist_only") is True)
             if spec.get("wrist_only") is True:
                 runner.log("result", count=0, placed=[], wrist_only=True)
                 return
