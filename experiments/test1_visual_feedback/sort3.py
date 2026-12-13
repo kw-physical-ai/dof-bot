@@ -364,7 +364,7 @@ def stop():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode",choices=("check","run","stop","wrist"),nargs="?",default="check")
+    parser.add_argument("mode",choices=("check","run","stop","wrist","alignment"),nargs="?",default="check")
     mode = parser.parse_args().mode
     config = Path(os.environ["FIELD"])/"sort3-local.json"
     settings = json.loads(config.read_text())
@@ -398,6 +398,18 @@ def main():
     t.cmd_check(None)
     if t.runner_pid(cfg) or t.ssh(cfg, "test -f /tmp/test1_paper_live.stop && echo yes || echo no") != "yes":
         sys.exit("Pi가 정지 상태가 아닙니다. 실행을 중단합니다.")
+    if mode=="alignment":
+        sys.path.extend(os.environ["PYTHONPATH"].split(os.pathsep))
+        from board_alignment import inspect
+        joints=json.loads(t.ssh(cfg,t.pi_py(cfg,rel,"pi_tools.py read")))
+        output=data/"alignment-check"
+        result=inspect(settings,bundle,output,joints)
+        print("정지 상태에서 촬영한 두 장의 기준점 변위(px)",result["offsets_px"])
+        print(output/"comparison.jpg")
+        if not result["board_matches"] or not result["home"]:
+            sys.exit("모터 동작 없음. 본체 고정, 관찰 자세와 기준점 정렬을 확인하세요.")
+        print("기준점과 관찰 자세 일치. 모터 동작 없음.")
+        return
     if not all(p.is_file() for p in [bundle/".venv/bin/python",bundle/"models/fusion49.pt",
                                      bundle/"models/sorter49.npz",bundle/"fusion49.py"]):
         raise ValueError("Model installation incomplete")

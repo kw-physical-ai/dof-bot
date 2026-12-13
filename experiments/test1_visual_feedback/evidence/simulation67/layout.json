@@ -1,0 +1,358 @@
+{
+  "poses": 319,
+  "tested": 36,
+  "layouts": [
+    {
+      "delta_mm": [
+        0,
+        0,
+        0
+      ],
+      "pad_center_margin": 20.3,
+      "observed": [
+        {
+          "unobstructed": 0.4697,
+          "visible": 0.4697,
+          "margin": 79.27
+        },
+        {
+          "unobstructed": 0.1326,
+          "visible": 0.1326,
+          "margin": -20.22
+        }
+      ],
+      "partial": 0,
+      "in_frame": 0
+    },
+    {
+      "delta_mm": [
+        0,
+        0,
+        80
+      ],
+      "pad_center_margin": 39.1,
+      "observed": [
+        {
+          "unobstructed": 0.4115,
+          "visible": 0.4115,
+          "margin": 98.21
+        },
+        {
+          "unobstructed": 0.1375,
+          "visible": 0.1375,
+          "margin": 28.93
+        }
+      ],
+      "partial": 0,
+      "in_frame": 0
+    },
+    {
+      "delta_mm": [
+        0,
+        0,
+        160
+      ],
+      "pad_center_margin": 58.5,
+      "observed": [
+        {
+          "unobstructed": 0.3787,
+          "visible": 0.3787,
+          "margin": 113.7
+        },
+        {
+          "unobstructed": 0.1037,
+          "visible": 0.1037,
+          "margin": 68.39
+        }
+      ],
+      "partial": 0,
+      "in_frame": 0
+    },
+    {
+      "delta_mm": [
+        0,
+        -100,
+        0
+      ],
+      "pad_center_margin": 79.7,
+      "observed": [
+        {
+          "unobstructed": 0.5568,
+          "visible": 0.5568,
+          "margin": 100.19
+        },
+        {
+          "unobstructed": 0.1103,
+          "visible": 0.1103,
+          "margin": 24.32
+        }
+      ],
+      "partial": 0,
+      "in_frame": 0
+    },
+    {
+      "delta_mm": [
+        0,
+        -100,
+        80
+      ],
+      "pad_center_margin": 85.6,
+      "observed": [
+        {
+          "unobstructed": 0.517,
+          "visible": 0.517,
+          "margin": 112.84
+        },
+        {
+          "unobstructed": 0.1402,
+          "visible": 0.1402,
+          "margin": 55.51
+        }
+      ],
+      "partial": 0,
+      "in_frame": 0
+    },
+    {
+      "delta_mm": [
+        0,
+        -100,
+        160
+      ],
+      "pad_center_margin": 94.7,
+      "observed": [
+        {
+          "unobstructed": 0.4377,
+          "visible": 0.4377,
+          "margin": 124.11
+        },
+        {
+          "unobstructed": 0.1445,
+          "visible": 0.1445,
+          "margin": 83.8
+        }
+      ],
+      "partial": 0,
+      "in_frame": 0
+    },
+    {
+      "delta_mm": [
+        80,
+        0,
+        80
+      ],
+      "pad_center_margin": 39.1,
+      "observed": [
+        {
+          "unobstructed": 0.5137,
+          "visible": 0.5137,
+          "margin": 85.21
+        },
+        {
+          "unobstructed": 0.3059,
+          "visible": 0.3059,
+          "margin": 34.72
+        }
+      ],
+      "partial": 62,
+      "in_frame": 62
+    },
+    {
+      "delta_mm": [
+        80,
+        0,
+        160
+      ],
+      "pad_center_margin": 58.4,
+      "observed": [
+        {
+          "unobstructed": 0.4624,
+          "visible": 0.4624,
+          "margin": 102.74
+        },
+        {
+          "unobstructed": 0.298,
+          "visible": 0.298,
+          "margin": 63.91
+        }
+      ],
+      "partial": 55,
+      "in_frame": 55
+    },
+    {
+      "delta_mm": [
+        80,
+        -100,
+        0
+      ],
+      "pad_center_margin": 79.6,
+      "observed": [
+        {
+          "unobstructed": 0.5699,
+          "visible": 0.5699,
+          "margin": 92.88
+        },
+        {
+          "unobstructed": 0.2588,
+          "visible": 0.2588,
+          "margin": 28.93
+        }
+      ],
+      "partial": 11,
+      "in_frame": 11
+    },
+    {
+      "delta_mm": [
+        80,
+        -100,
+        80
+      ],
+      "pad_center_margin": 85.3,
+      "observed": [
+        {
+          "unobstructed": 0.5483,
+          "visible": 0.5483,
+          "margin": 105.39
+        },
+        {
+          "unobstructed": 0.2757,
+          "visible": 0.2757,
+          "margin": 59.23
+        }
+      ],
+      "partial": 17,
+      "in_frame": 17
+    },
+    {
+      "delta_mm": [
+        80,
+        -100,
+        160
+      ],
+      "pad_center_margin": 94.3,
+      "observed": [
+        {
+          "unobstructed": 0.4959,
+          "visible": 0.4959,
+          "margin": 117.08
+        },
+        {
+          "unobstructed": 0.2845,
+          "visible": 0.2845,
+          "margin": 86.57
+        }
+      ],
+      "partial": 22,
+      "in_frame": 22
+    },
+    {
+      "delta_mm": [
+        -80,
+        0,
+        80
+      ],
+      "pad_center_margin": 42.8,
+      "observed": [
+        {
+          "unobstructed": 0.247,
+          "visible": 0.247,
+          "margin": 115.29
+        },
+        {
+          "unobstructed": 0.0,
+          "visible": 0.0,
+          "margin": 30.68
+        }
+      ],
+      "partial": 0,
+      "in_frame": 0
+    },
+    {
+      "delta_mm": [
+        -80,
+        0,
+        160
+      ],
+      "pad_center_margin": 61.5,
+      "observed": [
+        {
+          "unobstructed": 0.2407,
+          "visible": 0.2407,
+          "margin": 127.55
+        },
+        {
+          "unobstructed": 0.0,
+          "visible": 0.0,
+          "margin": 68.98
+        }
+      ],
+      "partial": 0,
+      "in_frame": 0
+    },
+    {
+      "delta_mm": [
+        -80,
+        -100,
+        0
+      ],
+      "pad_center_margin": 82.4,
+      "observed": [
+        {
+          "unobstructed": 0.5095,
+          "visible": 0.5095,
+          "margin": 112.01
+        },
+        {
+          "unobstructed": 0.0,
+          "visible": 0.0,
+          "margin": 26.7
+        }
+      ],
+      "partial": 38,
+      "in_frame": 38
+    },
+    {
+      "delta_mm": [
+        -80,
+        -100,
+        80
+      ],
+      "pad_center_margin": 88.2,
+      "observed": [
+        {
+          "unobstructed": 0.4044,
+          "visible": 0.4044,
+          "margin": 123.53
+        },
+        {
+          "unobstructed": 0.0,
+          "visible": 0.0,
+          "margin": 56.95
+        }
+      ],
+      "partial": 0,
+      "in_frame": 0
+    },
+    {
+      "delta_mm": [
+        -80,
+        -100,
+        160
+      ],
+      "pad_center_margin": 97.1,
+      "observed": [
+        {
+          "unobstructed": 0.3574,
+          "visible": 0.3574,
+          "margin": 133.55
+        },
+        {
+          "unobstructed": 0.0,
+          "visible": 0.0,
+          "margin": 84.54
+        }
+      ],
+      "partial": 0,
+      "in_frame": 0
+    }
+  ]
+}

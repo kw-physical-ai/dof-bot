@@ -60,3 +60,33 @@ class MotionTests(TestCase):
         self.assertEqual(first["total"],[20,12])
         self.assertEqual(first["contact"],[10,5])
         self.assertEqual(second["contact"],[15,15])
+
+
+class AlignmentTests(TestCase):
+    def test_red_trim_does_not_mask_moved_target(self):
+        from board_alignment import compare
+        from rule_sort import HOME
+        def photo(delta):
+            board = np.full((480,640,3),215,np.uint8)
+            cv2.rectangle(board,(560,0),(639,300),(12,8,64),-1)
+            cv2.rectangle(board,(542,240+delta),(639,325+delta),(0,0,190),-1)
+            cv2.rectangle(board,(44,290),(108,359),(0,145,0),-1)
+            return board
+        ref = photo(0)
+        stable = compare(ref,[ref,ref],HOME)
+        self.assertTrue(stable["home"] and stable["board_matches"])
+        shifted = compare(ref,[photo(-8),photo(-8)],[48,90,17,18,124,173])
+        self.assertFalse(shifted["home"] or shifted["motion_enabled"] or shifted["board_matches"])
+        self.assertEqual(shifted["offsets_px"][0]["red"],[0.,-8.])
+
+    def test_projection_does_not_renormalize_clipped_finger(self):
+        from sim.camera_layout import fractions, view_at
+        eye=np.zeros(3)
+        r=view_at(np.eye(3),eye,np.array([0.,0.,1.]))
+        np.testing.assert_allclose(r,np.eye(3))
+        square=np.array([[-10,30,1],[10,30,1],[10,50,1],[-10,50,1]],float)
+        parts={"Rlink2_Link":square,"Llink2_Link":square+[100,0,0]}
+        right,left=fractions(parts,(eye,r,np.eye(3)))
+        self.assertEqual(right['unobstructed'],1.)
+        self.assertAlmostEqual(right['visible'],11/21,places=3)
+        self.assertEqual(left['visible'],1.)

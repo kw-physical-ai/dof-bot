@@ -985,7 +985,8 @@ def board_offsets(reference, current):
     for name, bands in (("red", [(0,10),(168,179)]), ("green", [(35,85)]), ("blue", [(95,135)])):
         mask = np.zeros_like(a)
         for lo, hi in bands:
-            mask |= cv2.inRange(hsv, (lo,85,40), (hi,255,255))
+            # Dark red bench trim touches the red pad at the right image border.
+            mask |= cv2.inRange(hsv, (lo,85,115 if name=="red" else 40), (hi,255,255))
         _, _, stats, _ = cv2.connectedComponentsWithStats(mask)
         if len(stats) < 2:
             continue

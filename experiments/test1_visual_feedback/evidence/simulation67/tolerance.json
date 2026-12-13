@@ -1,0 +1,82 @@
+{
+  "grid": 200,
+  "with_pad_margin": 134,
+  "both": 72,
+  "current": {
+    "mm": [
+      0,
+      0,
+      0
+    ],
+    "pad_margin": 20.3,
+    "left": {
+      "visible": 0.1326,
+      "worst": 0,
+      "passing": 0
+    },
+    "right": {
+      "visible": 0.3886,
+      "worst": 0.3469,
+      "passing": 27
+    }
+  },
+  "robust": {
+    "mm": [
+      100,
+      -40,
+      40
+    ],
+    "pad_margin": 52.0,
+    "left": {
+      "visible": 0.3389,
+      "worst": 0.3015,
+      "passing": 27
+    },
+    "right": {
+      "visible": 0.582,
+      "worst": 0.5654,
+      "passing": 27
+    },
+    "corner_minima": [
+      44.6859,
+      0.2694,
+      0.5591
+    ]
+  },
+  "closest": {
+    "mm": [
+      80,
+      -40,
+      40
+    ],
+    "pad_margin": 51.5,
+    "left": {
+      "visible": 0.2936,
+      "worst": 0.2621,
+      "passing": 27
+    },
+    "right": {
+      "visible": 0.5705,
+      "worst": 0.5591,
+      "passing": 27
+    }
+  },
+  "best": {
+    "mm": [
+      180,
+      40,
+      160
+    ],
+    "pad_margin": 48.2,
+    "left": {
+      "visible": 0.4514,
+      "worst": 0.4317,
+      "passing": 27
+    },
+    "right": {
+      "visible": 0.5758,
+      "worst": 0.5613,
+      "passing": 27
+    }
+  }
+}
