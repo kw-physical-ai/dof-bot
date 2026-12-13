@@ -156,14 +156,22 @@ def evaluate(path,trial,attempt=1):
     x=encode(encoder(payload['encoder']),paths,wrist,camera,name)
     score=float(x@payload['weights'])
     chosen=score
-    if name in payload['specialized']:
+    evidence = {}
+    check = payload.get('checks',{}).get(name)
+    if name in payload['specialized'] or check is not None:
         hog=describe_hog(JawClampedArm(),camera,events,*paths,wrist,final_pose=True)
+    if name in payload['specialized']:
         chosen=float(hog @ payload['specialized'][name].numpy())
     if name=='plastic' or not wrist or (chosen>0)!=(score>0) or abs(chosen)<.35:
         verdict='review'
     else:
         verdict='lift' if chosen>0 else 'miss'
-    evidence = {}
+    if check is not None:
+        features = hog[:-3] if name == 'plastic' else hog
+        extra = float(np.r_[features,1.] @ check.numpy())
+        evidence['material_check'] = round(extra,5)
+        if (extra>0) != (chosen>0) or abs(extra)<.15:
+            verdict = 'review'
     if name == 'plastic':
         from pet_motion import motion
         acquisition = next((e for e in reversed(events[:start]) if e['event']=='acquire'), {})

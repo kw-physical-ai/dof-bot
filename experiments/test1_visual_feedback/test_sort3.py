@@ -76,3 +76,30 @@ class WristBoundaryTests(TestCase):
                 RuleRunner.trace_left_hover(runner, [x,368], [140.56,156.19],
                                             [126,138,0,0,90,jaw], None)
         runner.goto.assert_not_called()
+
+
+class BoardRegistrationTests(TestCase):
+    def test_motion_and_missing_landmarks_stop(self):
+        import cv2
+        import numpy as np
+        from rule_sort import board_offsets, check_board_offsets, Stop
+        board = np.full((480,640,3),220,np.uint8)
+        cv2.rectangle(board,(45,220),(90,280),(0,128,0),-1)
+        cv2.rectangle(board,(510,225),(565,286),(0,0,180),-1)
+        check_board_offsets(board_offsets(board,board))
+        check_board_offsets(board_offsets(board,np.roll(board,2,axis=0)))
+        for changed in (np.roll(board,-6,axis=0),np.zeros_like(board)):
+            with self.assertRaises(Stop):
+                check_board_offsets(board_offsets(board,changed))
+
+    def test_midstroke_clearance_veto(self):
+        from unittest.mock import Mock
+        from rule_sort import RuleRunner, Stop
+        runner = Mock(active_grasp="vinyl")
+        runner.rig.read.return_value = [49,74,8,31,124,39]
+        runner.frame.return_value = (None,"review.jpg")
+        runner.visual_gate.return_value = {"action":"proceed"}
+        runner.finger_gap.side_effect = lambda q: 4 if q[5] == 160 else 8
+        with self.assertRaisesRegex(Stop,"jaw stroke"):
+            RuleRunner.confirm_close(runner,[49,74,8,31,124,160])
+        runner.write.assert_not_called()

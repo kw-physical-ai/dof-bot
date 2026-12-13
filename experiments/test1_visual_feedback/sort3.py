@@ -219,7 +219,8 @@ def score_lift(process, folder, events):
         raise ValueError("Missing wrist data")
     with (folder/"predictions.jsonl").open("a") as out:
         print(json.dumps(dict(result,frame=events[-1]["frame"])),file=out)
-    return f"Model {result['score']:+.2f} | {result['verdict']} | verify visually"
+    aux = f" | check {result['material_check']:+.2f}" if 'material_check' in result else ""
+    return f"Model {result['score']:+.2f}{aux} | {result['verdict']} | verify visually"
 
 
 def supervise(stream, stage, process):
@@ -336,14 +337,31 @@ def main():
         sys.exit("Pi가 정지 상태가 아닙니다. 실행을 중단합니다.")
     if not all(p.is_file() for p in [bundle/".venv/bin/python",bundle/"models/fusion49.pt",
                                      bundle/"models/sorter49.npz",bundle/"fusion49.py"]):
-        raise ValueError("Model57 installation incomplete")
+        raise ValueError("Model installation incomplete")
     env = dict(os.environ,MODEL=settings.get("MODEL",str(bundle/"models/sorter49.npz")))
+    if (bundle/"models/checks.json").is_file():
+        env["MODEL"] = str(bundle/"models/sorter49.npz")
     print("두 카메라에서 세 물체와 색종이를 찾고 있습니다.", flush=True)
     proc = sp.run(["bash","host_cycle.sh","wrist" if mode=="wrist" else "batch"],env=env,stdout=sp.PIPE,text=True)
+    if proc.returncode and "Arm not stopped in observation pose" in proc.stdout:
+        sys.exit("시작 보류. 팔이 관찰 자세와 다릅니다. 집게와 본체 고정 상태, 작업판 정렬을 현장에서 확인하세요. 자동 복귀하지 않습니다.")
     print(proc.stdout,flush=True)
     if proc.returncode:
         sys.exit("동작 보류. 색종이 세 장, 세운 병과 종이·비닐의 간격, 두 카메라 및 위 진단을 확인하세요.")
     plan = Path(next(l[5:] for l in proc.stdout.splitlines() if l.startswith("PLAN=")))
+    if (bundle/"models/checks.json").is_file():
+        sys.path.extend(os.environ["PYTHONPATH"].split(os.pathsep))
+        from rule_sort import Stop, board_offsets, check_board_offsets
+        reference = cv2.imread(str(bundle/"models/registered_board.jpg"))
+        current = cv2.imread(str(plan.parent/"before.jpg"))
+        if reference is None or current is None or reference.shape != current.shape:
+            sys.exit("작업판 기준 영상을 확인할 수 없습니다.")
+        offsets = board_offsets(reference, current)
+        print("색종이 기준점 이동량 (px)", offsets)
+        try:
+            check_board_offsets(offsets)
+        except Stop:
+            sys.exit("기준점이 이동했거나 가려졌습니다. 본체, 카메라와 색종이 위치를 확인하세요. 모터를 시작하지 않습니다.")
     if mode=="check":
         order = json.loads(plan.read_text())["routes"][0]["order"]
         print(f"{len(order)}종 사전 검사 통과. 모터 동작 없음.")

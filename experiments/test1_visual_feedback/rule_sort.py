@@ -414,13 +414,13 @@ class RuleRunner(Runner):
             return {**decision, "reviewed_frame": frame}
 
     def trace_left_hover(self, pixel, xy, measured, baseline):
-        """One surveyed standing bottle. Open jaws only, ending above the neck."""
+        """One surveyed standing bottle. Open jaws only, retaining neutral wrist roll."""
         if (math.dist(pixel, [69,368.5]) > 1 or math.dist(xy, [140.56,156.19]) > .1
                 or abs(measured[0]-126)>1 or not 133<=measured[1]<=138
                 or max(map(abs, measured[2:4]))>2 or abs(measured[4]-89)>1
                 or not 28<=measured[5]<=32 or self.jaw_authorized):
             raise Stop("Outside the surveyed left observation")
-        goal = [139,94,26,22,131,30]
+        goal = [128,108,23,0,90,30]
         path = np.rint(np.linspace(measured, goal, 16)[1:]).astype(int).tolist()
         if min(map(self.finger_gap, path)) < 88:
             raise Stop("Low observation path")
@@ -551,8 +551,11 @@ class RuleRunner(Runner):
             if decision["action"] == "proceed":
                 if material == "plastic" and decision.get("exterior_sides_confirmed") is not True:
                     raise Stop("Bottle neck exterior is not visibly flanked by both fingers")
-                if full_close_gap < 3:
-                    raise Stop(f"{material}: the full jaw stroke would cross the clearance floor")
+                minimum = min(self.finger_gap([*q[:5], j]) for j in range(q[5], 176))
+                if minimum < 6:
+                    raise Stop(f"{material}: insufficient clearance across jaw stroke ({minimum:.1f} mm)")
+                self.closure_reference = self.stream.fresh()[0].copy()
+                self.check_registration()
                 if material == "plastic":
                     q = self.bottle_wide_close(q, self.active_pickup)
                 return [*q[:5], target[5]]
@@ -638,8 +641,8 @@ class RuleRunner(Runner):
         if name == "paper":
             auto.CLOSED_TIP_MM = 12
         elif name == "vinyl":
-            auto.CLOSED_TIP_MM = 6
-            self.log("grasp_strategy", material=name, target="lower_vinyl_knot",
+            auto.CLOSED_TIP_MM = 11
+            self.log("grasp_strategy", material=name, target="raised_vinyl_knot",
                      pixel=pixel, reviewed_pickup_xy=pickup_xy)
         elif name == "plastic":
             auto.CLOSED_TIP_MM = 24
@@ -652,8 +655,17 @@ class RuleRunner(Runner):
         finally:
             auto.CLOSED_TIP_MM = original_tip_height
             GRASP_HISTORY[name] = original_seeds
+            self.closure_reference = None
             self.active_grasp = None
             self.active_pickup = None
+
+    closure_reference = None
+
+    def check_registration(self):
+        photo, _, index = self.stream.fresh()
+        delta = board_offsets(self.closure_reference, photo)
+        self.log("closure_registration", offsets=delta, frame_index=index)
+        check_board_offsets(delta)
 
     def write(self, target, ms):
         # Servo feedback under load must not become an intermediate opening command.
@@ -668,6 +680,8 @@ class RuleRunner(Runner):
                 self.jaw_authorized = True
             elif max(abs(a-b) for a,b in zip(target[:5], current[:5])) <= 2:
                 target = [*current[:5], target[5]]
+        if self.closure_reference is not None and self.finger_gap(target) < 6:
+            raise Stop("Insufficient modeled clearance during closure or lift")
         if self.active_grasp and self.finger_gap(target) < 3:
             raise Stop(f"{self.active_grasp}: commanded fingers fall below the 3 mm modeled floor")
         if any(stream.error is not None or time.monotonic() - stream.last_frame_at > .8
@@ -681,6 +695,10 @@ class RuleRunner(Runner):
         self.log("command", target=target, duration_ms=ms, nominal_ms=original_ms)
         measured = super().write(target, ms)
         self.log("feedback", measured=measured)
+        if self.closure_reference is not None:
+            if self.finger_gap(measured) < 6:
+                raise Stop("Measured clearance below grasp margin")
+            self.check_registration()
         if self.transit_tag in {"empty_open", "probe_reopen", "plastic_release"}:
             check_jaw_opening(target[5], measured[5])
         if self.open_trace is not None:
@@ -959,6 +977,48 @@ def plan(args, can_land=None):
     return result
 
 
+def board_offsets(reference, current):
+    """Match fixed pad corners during closure, independently of the grasp ROI."""
+    a, b = (cv2.cvtColor(im, cv2.COLOR_BGR2GRAY) for im in (reference, current))
+    hsv = cv2.cvtColor(reference, cv2.COLOR_BGR2HSV)
+    offsets = {}
+    for name, bands in (("red", [(0,10),(168,179)]), ("green", [(35,85)]), ("blue", [(95,135)])):
+        mask = np.zeros_like(a)
+        for lo, hi in bands:
+            mask |= cv2.inRange(hsv, (lo,85,40), (hi,255,255))
+        _, _, stats, _ = cv2.connectedComponentsWithStats(mask)
+        if len(stats) < 2:
+            continue
+        x,y,w,h,area = max(stats[1:], key=lambda row: row[4])
+        if area < 700 or min(w,h) < 20:
+            continue
+        region = np.zeros_like(mask)
+        region[max(0,y-3):y+h+3,max(0,x-3):x+w+3] = 255
+        corners = cv2.goodFeaturesToTrack(mask, 6, .1, 18, mask=region)
+        shifts = []
+        for point in (() if corners is None else corners):
+            u,v = point[0].astype(int)
+            if not (24 <= u < a.shape[1]-24 and 24 <= v < a.shape[0]-24):
+                continue
+            patch = a[v-10:v+11,u-10:u+11]
+            if patch.std() < 10:
+                continue
+            search = b[v-24:v+25,u-24:u+25]
+            _, score, _, (dx,dy) = cv2.minMaxLoc(cv2.matchTemplate(search,patch,cv2.TM_CCOEFF_NORMED))
+            if score >= .9:
+                shifts.append([dx-14,dy-14])
+        if shifts:
+            offsets[name] = np.median(shifts, axis=0).tolist()
+    return offsets
+
+
+def check_board_offsets(offsets):
+    if len(offsets) < 2:
+        raise Stop("Insufficient fixed pad landmarks during grasp")
+    if any(math.hypot(*delta) >= 4 for delta in offsets.values()):
+        raise Stop("Board registration changed during grasp")
+
+
 def same_patch(reference, current, xy):
     x, y = (round(v) for v in xy)
     region = np.s_[y-15:y+16, x-15:x+16]
@@ -1000,7 +1060,8 @@ def verify_pad(reference, current, color, expected):
 def record_release(runner, name, pose):
     runner.stream.capture(runner.out / f"{name}_release_start.jpg")
     runner.log("release_start", material=name, video="frames.mjpeg", opening_target=pose)
-    runner.goto(pose, min_gap=12, tag=f"{name}_release")
+    opened = runner.goto(pose, min_gap=12, tag=f"{name}_release")
+    check_jaw_opening(pose[5], opened[5])
     runner.log("release_end", material=name, video="frames.mjpeg")
     time.sleep(1.)
     runner.stream.capture(runner.out / f"{name}_release_end.jpg")
@@ -1358,11 +1419,14 @@ def surveyed_neck_trial(runner, pickup, fit=None):
     def reopen(reason):
         runner.goto([*body,30],min_gap=25,chunk=4,tag='probe_reopen')
         runner.open_trace = trace
+        runner.closure_reference = None
         _,photo=runner.frame('reopened')
         runner.visual_gate('preclose',photo,material='plastic',measured=rig.read(),
                            retreat_requested=True,reason=reason)
         raise Stop(reason)
     probe_reference,_,_=over.fresh()
+    runner.closure_reference = probe_reference.copy()
+    runner.check_registration()
     baseline_gray=cv2.GaussianBlur(cv2.cvtColor(probe_reference,cv2.COLOR_BGR2GRAY),(5,5),0)
     for jaw in [34,38,42,46,54,62,70,78,86,90,94,98,100,106,112,116,120,123,126,129,132,135,138,140,143,146,149]:
         measured=runner.write([*body,jaw],400)
@@ -1407,6 +1471,7 @@ def surveyed_neck_trial(runner, pickup, fit=None):
                                windows=body_windows):
         runner.log("carry_guard", material="plastic", frame=lift, reason="Both body edges stationary")
         raise Stop("Bottle still visible at pickup after lift")
+    runner.closure_reference = None
     return rig.read(), grip, lift, resistance
 
 
@@ -1470,10 +1535,12 @@ def execute(args, runner, reference, selected, spec):
                 raise Stop("Paper remains at pickup and the elevated jaw shows no grip resistance")
         review = runner.visual_gate("lift", lift, material=name, jaw_resistance=bool(held), **context)
         lift = review["reviewed_frame"]
-        runner.log("grasp_verdict", material=name, frame=lift, confirmed=review["action"] == "proceed",
+        runner.log("grasp_verdict", material=name, frame=lift,
+                   confirmed=True if review["action"] == "proceed" else (
+                       False if review.get("lift_outcome") == "missed" else None),
                    jaw_resistance=bool(held), reason=review.get("reason"))
         if review["action"] != "proceed":
-            raise Stop(f"{name}: the image did not confirm that the object was lifted")
+            raise Stop(f"{name}: stopped at lift review")
         runner.pitch = None
         if "relocation" in spec:
             destination = spec["relocation"]

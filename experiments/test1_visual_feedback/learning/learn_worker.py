@@ -93,7 +93,8 @@ def append_reviewed_trials(runtime, dataset, records):
             next_lift = next((i for i, event in enumerate(subsequent)
                               if event["event"] == "visual_decision" and event.get("phase") == "lift"),
                              len(subsequent))
-            if any(event.get("grasp_evidence_uncertain") is True for event in subsequent[:next_lift]):
+            if ((decision["action"] == "stop" and decision.get("lift_outcome") != "missed")
+                    or any(event.get("grasp_evidence_uncertain") is True for event in subsequent[:next_lift])):
                 records[:] = [row for row in records if (row[0], row[1]) != (group, frame)]
                 continue
             if Path(frame).name != frame:

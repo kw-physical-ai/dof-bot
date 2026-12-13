@@ -36,3 +36,20 @@ class BatchLearning(unittest.TestCase):
     def test_two_verified_transfers(self):
         events = attempt("vinyl") + attempt("paper")
         self.assertEqual([g["material"] for g, _, _ in verified_transfers(events)], ["vinyl", "paper"])
+
+    def test_stopping_at_lift_is_not_a_failed_grasp(self):
+        from pathlib import Path
+        import json
+        from tempfile import TemporaryDirectory
+        from learning.learn_worker import append_reviewed_trials
+        with TemporaryDirectory() as root:
+            base = Path(root)
+            log = base / "rule-sort.sample/results/log.jsonl"
+            log.parent.mkdir(parents=True)
+            events = attempt("vinyl")[:3] + [
+                dict(event="visual_decision", phase="lift", frame="lift.jpg", action="stop"),
+                dict(event="stopped")]
+            log.write_text("".join(json.dumps(e)+"\n" for e in events))
+            records = []
+            append_reviewed_trials(base, base/"dataset", records)
+            self.assertEqual(records, [])
