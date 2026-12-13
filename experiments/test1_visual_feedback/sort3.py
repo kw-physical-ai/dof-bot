@@ -109,6 +109,9 @@ def review(event, folder, plan, release, score):
         if "center" in measurement:
             clicks.append(measurement["center"])
             score += f"   {clicks[0]}   score {measurement['min_score']:.2f}"
+    partial = plan.get("skipped",{}).get("plastic") == "left_rim_hidden_fingertip"
+    if phase == "prestart" and partial:
+        score = "Only paper + vinyl. PET skipped: hidden fingertip"
     if phase == "prestart" and plan.get("wrist_only"):
         score = "OBSERVE ONLY / no descent"
 
@@ -128,7 +131,8 @@ def review(event, folder, plan, release, score):
         while time.monotonic() < deadline:
             image = np.hstack((jpeg(frames[index]) if frames else left, right))
             if phase == 'prestart':
-                for label, point in plan['objects'].items():
+                for label in plan["routes"][0]["order"]:
+                    point = plan["objects"][label]
                     x,y = map(round,point)
                     cv2.drawMarker(image,(x,y),(0,150,255))
                     cv2.putText(image,label,(x,y-14),0,.6,(0,0,180),2)
@@ -137,6 +141,8 @@ def review(event, folder, plan, release, score):
             action = PROMPTS.get(phase,"Unsupported: Q to stop")
             if phase == "prestart" and plan.get("wrist_only"):
                 action = "Bottle marked, clear workspace and ready to stop?"
+            if phase == "prestart" and partial:
+                action = "Paper and vinyl targets correct, workspace clear, ready to stop?"
             if event.get("return_only"):
                 action = "Return only. Q to stop."
             extra = f"Contact frame {index} | Right: AFTER" if frames else score
@@ -339,7 +345,8 @@ def main():
         sys.exit("동작 보류. 색종이 세 장, 세운 병과 종이·비닐의 간격, 두 카메라 및 위 진단을 확인하세요.")
     plan = Path(next(l[5:] for l in proc.stdout.splitlines() if l.startswith("PLAN=")))
     if mode=="check":
-        print("3종 사전 검사 통과. 모터 동작 없음.")
+        order = json.loads(plan.read_text())["routes"][0]["order"]
+        print(f"{len(order)}종 사전 검사 통과. 모터 동작 없음.")
         return
     cmd = [sys.executable,field/"test1.py","run","--rule-plan",plan,
            "--rule-release",release,"--rule-limit","1" if mode=="wrist" else "3","--pi-host-key-alias",os.environ["KEY_ALIAS"]]

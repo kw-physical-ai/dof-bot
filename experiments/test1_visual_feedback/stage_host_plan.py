@@ -24,7 +24,10 @@ def stage(source, dest, material=None, wrist_only=False, neck_fit=False):
             raise ValueError("Requested material unavailable")
         plan["routes"] = [{"order": [material]}]
     elif set(routes[0]["order"]) != {"plastic", "paper", "vinyl"}:
-        raise ValueError("Incomplete batch. Review one available material explicitly.")
+        if (plan.get("skipped", {}).get("plastic") != "left_rim_hidden_fingertip"
+                or set(routes[0]["order"]) != {"paper", "vinyl"}):
+            raise ValueError("Incomplete batch. Review one available material explicitly.")
+        print("PET skipped: left rim hides one fingertip. Two transfers only.")
     if "plastic" in plan["routes"][0]["order"]:
         x, y = plan["reviewed_pickup_xy"]["plastic"]
         yaw = 90 + math.degrees(math.atan2(y, x))

@@ -85,5 +85,28 @@ class HostTests(unittest.TestCase):
             self.assertIn(digest, video.with_suffix(".mjpeg.sha256").read_text())
 
 
+class PartialBatchTests(unittest.TestCase):
+    def test_only_known_pet_blind_spot_can_stage_partial_batch(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder)
+            pair = {"skew_ms":[22,24], "pi_time":time.time()}
+            for name in ("first.jpg","wrist-first.jpg","wrist-second.jpg","latest.jpg"):
+                (source/name).write_bytes(name.encode())
+                pair[name] = hashlib.sha256(name.encode()).hexdigest()
+            spec = {"routes":[{"order":["paper","vinyl"]}], "skipped":{"plastic":"unconfirmed"}}
+            scene = dict(status="requires_visual_review", camera_pair=pair, observed_unix_s=time.time(),
+                         proposal=spec, camera_frame_sha256=pair["latest.jpg"])
+            manifest = source/"latest.json"
+            manifest.write_text(json.dumps(scene))
+            with self.assertRaises(ValueError):
+                stage(source, source/"blocked")
+            spec["skipped"]["plastic"] = "left_rim_hidden_fingertip"
+            manifest.write_text(json.dumps(scene))
+            stage(source,source/"partial")
+            saved = json.loads((source/"partial"/"plan.json").read_text())
+            self.assertEqual(saved["routes"][0]["order"],["paper","vinyl"])
+
+
 if __name__ == "__main__":
     unittest.main()

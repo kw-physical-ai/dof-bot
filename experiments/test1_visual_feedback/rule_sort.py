@@ -28,7 +28,7 @@ from test1_scene import destinations
 GRIP = {"paper": 117, "vinyl": 160, "plastic": 124}
 BOTTLE_EXTERIOR_WRIST = 65
 MOTION_REVIEWS = {"wrist_center", "prestart", "descent", "preclose", "wide_close", "lift", "carry", "before_release"}
-SETTLED_MOTION_REVIEWS = {"descent", "preclose", "carry"}
+SETTLED_MOTION_REVIEWS = {"descent", "preclose", "carry", "before_release"}
 
 
 # Joints 1–5 target the surveyed pads. Joint 6 retains the grasp command until release.
@@ -858,6 +858,9 @@ def plan(args, can_land=None):
                 point[:2] = overrides[name]
             if radius is not None and math.dist(point[:2], origin) > radius:
                 raise Stop("pickup is outside the annotated workspace")
+            if (name == "plastic" and len(objects) > 1
+                    and math.dist(pickup, [69, 368.5]) <= 2):
+                raise Stop("left_rim_hidden_fingertip")
             hover_pose = check_hover(runner, name, point)
             if not relocating:
                 choices = known_pads if known_pads is not None else destinations(image, need={color})

@@ -12,7 +12,7 @@ def export(dataset, models, out):
     groups = sorted(set(r["trial"] for r in rows))
     ids = {k:i for i,k in enumerate(groups)}
     report = json.loads((models/"fusion49.json").read_text())
-    ft = json.loads((models/"finetune59.json").read_text())
+    ft = json.loads((models/f"finetune{len(rows)}.json").read_text())
     fold = [ids[r["trial"]] % 5 for r in rows]
     if (report["groups"] != len(groups) or fold != report["fold"] or fold != ft["fold"]
             or ft["trials"] != [r["trial"] for r in rows]):
