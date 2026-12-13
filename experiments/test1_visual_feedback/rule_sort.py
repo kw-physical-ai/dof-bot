@@ -678,6 +678,13 @@ class RuleRunner(Runner):
                 return kind, measured
         return kind, measured
 
+    def choose_pitch(self, xyz, seed, jaw):
+        # Use the same free-pitch IK as check_hover for paper observation.
+        # plan_grasp independently solves the subsequent descent.
+        if self.active_grasp == "paper":
+            return None
+        return super().choose_pitch(xyz, seed, jaw)
+
     def locate_fingers(self, q, tag):
         before, a = self.frame(tag + "_jawA")
         self.write([*q[:5], 95], 400)

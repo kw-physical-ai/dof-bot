@@ -10,6 +10,18 @@ import numpy as np
 
 
 class FieldTests(TestCase):
+    def test_only_paper_uses_free_pitch_for_observation(self):
+        from rule_sort import RuleRunner, Runner
+        runner = object.__new__(RuleRunner)
+        with patch.object(Runner, "choose_pitch", return_value=150) as choose:
+            runner.active_grasp = "paper"
+            self.assertIsNone(runner.choose_pitch([], [], 40))
+            choose.assert_not_called()
+            for material in ("vinyl", "plastic"):
+                runner.active_grasp = material
+                self.assertEqual(runner.choose_pitch([], [], 40), 150)
+            self.assertEqual(choose.call_count, 2)
+
     def test_preserve_precision_and_retry(self):
         self.assertEqual(transit_duration(315, "paper_turn_above_board", 88), 252)
         for tag in ["plastic_place", "vinyl_release", "wrist_adjust", "hover1"]:
