@@ -46,6 +46,9 @@ def search(axis, seeds):
             poses.add(tuple(int(i+j) for i, j in zip(seed, delta)))
     ranked = []
     for pose in sorted(poses):
+        if not all(low <= angle <= high for angle, low, high in
+                   zip(pose, (25, 5, 0, 0, 20), (160, 130, 100, 130, 165))):
+            continue
         try:
             reject_contact_pose(pose)
         except ValueError:
