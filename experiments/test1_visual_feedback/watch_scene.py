@@ -75,6 +75,8 @@ def full_scene_plan(args, first, second, scratch, base, joints, pads):
         hits = review(first, second, bank, excluded=tuple({**base.get("known_pad_pixels", {}), **pads}.values()))
     fresh = {key: base[key] for key in ("workspace_polygon_px", "workspace_radius_mm", "camera_override")
              if key in base}
+    if not fresh.get("camera_override"):
+        fresh["camera_override"] = load(args.camera)
     fresh.update(objects={}, known_pad_pixels=pads, start_joints=joints,
                  workspace_footprint_pixels={}, reviewed_pickup_xy={})
     memory = []
