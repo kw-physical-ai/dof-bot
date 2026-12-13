@@ -1,0 +1,49 @@
+"""Freeze one reviewed dual-camera proposal for the existing supervised Pi launcher."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import time
+
+
+def stage(source, dest, material=None):
+    result = json.loads((source / "latest.json").read_text())
+    if result["status"] != "requires_visual_review" or not 0 <= time.time()-result["observed_unix_s"] <= 90:
+        raise ValueError("A fresh, reviewable observation is required")
+    pair = result["camera_pair"]
+    if len(pair["skew_ms"]) != 2 or not all(0 <= t <= 120 for t in pair["skew_ms"]):
+        raise ValueError("Unpaired wrist frames")
+    plan = result["proposal"]
+    routes = plan["routes"]
+    if not routes:
+        raise ValueError("No eligible route")
+    if material:
+        if material not in routes[0]["order"]:
+            raise ValueError("Requested material unavailable")
+        plan["routes"] = [{"order": [material]}]
+    elif set(routes[0]["order"]) != {"plastic", "paper", "vinyl"}:
+        raise ValueError("Incomplete batch. Review one available material explicitly.")
+    frames = {}
+    for name in ("first.jpg", "wrist-first.jpg", "wrist-second.jpg", "latest.jpg"):
+        data = (source / name).read_bytes()
+        expected = result["camera_frame_sha256"] if name == "latest.jpg" else pair[name]
+        if hashlib.sha256(data).hexdigest() != expected:
+            raise ValueError("Camera observation changed during staging")
+        frames["before.jpg" if name == "latest.jpg" else name] = data
+    plan["host_capture"] = {"pi_time": pair["pi_time"], "sha256": result["camera_frame_sha256"]}
+    dest.mkdir(parents=True, exist_ok=False)
+    for name, data in frames.items():
+        (dest / name).write_bytes(data)
+    shutil.copyfile(Path(__file__).with_name("rule_sort.py"), dest / "rule_sort.py")
+    (dest / "plan.json").write_text(json.dumps(plan, indent=2))
+    print(dest, plan["routes"][0]["order"])
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path)
+    parser.add_argument("dest", type=Path)
+    parser.add_argument("--material", choices=("plastic", "paper", "vinyl"))
+    args = parser.parse_args()
+    stage(args.source, args.dest, args.material)

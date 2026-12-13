@@ -5,6 +5,7 @@ import itertools
 import json
 import math
 from pathlib import Path
+import shutil
 import signal
 import subprocess
 import threading
@@ -1122,11 +1123,20 @@ def run(args):
             raise Stop("The queued scene observation has expired")
         if hashlib.sha256(args.before.read_bytes()).hexdigest() != spec["queue_photo_sha256"]:
             raise Stop("The queued scene image does not match the prepared plan")
+    if "host_capture" in spec:
+        capture = spec["host_capture"]
+        if not 0 <= time.time() - capture["pi_time"] <= 120:
+            raise Stop("Host observation expired or Pi clock changed")
+        if hashlib.sha256(args.before.read_bytes()).hexdigest() != capture["sha256"]:
+            raise Stop("Host reference image changed")
     # Paper-only empirical downstroke is not part of this process.
     auto.JOINT34_EXTRA_DEG = 0
     reference = cv2.imread(str(args.before))
     if reference is None:
         raise Stop("Plan image unreadable")
+    parent = next(path for path in args.out.absolute().parents if path.is_dir())
+    if shutil.disk_usage(parent).free < 768 * 1024**2:
+        raise Stop("Archive completed recordings before starting a dual-camera trial")
     args.out.mkdir(parents=True, exist_ok=False)
     args.deadline = time.monotonic() + 360
     selected = spec["routes"][0]["order"][:args.limit]
@@ -1177,7 +1187,12 @@ def run(args):
                         raise Stop("The held vinyl or the red pad changed during recovery")
                 elif "relocation" not in spec:
                     verify_pad(reference, before, COLORS[name], spec["pads"][COLORS[name]])
-            if len(selected) > 1 or spec.get("require_prestart_review") is True:
+            if getattr(args, "command", None) == "preflight":
+                runner.log("preflight_ok", joints=initial, ordered=selected, frame=frame)
+                print(json.dumps({"preflight": selected, "joints": initial,
+                                  "overhead": stream.index, "wrist": wrist.index}))
+                return 0
+            if len(selected) > 1 or "host_capture" in spec or spec.get("require_prestart_review") is True:
                 name = selected[0]
                 marker = STOP.stat().st_mtime_ns
                 decision = runner.visual_gate("prestart", frame, stopped=True, material=name,
@@ -1213,7 +1228,7 @@ def run(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("plan", "run"))
+    parser.add_argument("command", choices=("plan", "preflight", "run"))
     parser.add_argument("--camera", type=Path, required=True)
     parser.add_argument("--canvas-map", type=Path, required=True)
     parser.add_argument("--before", type=Path, required=True)

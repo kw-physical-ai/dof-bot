@@ -76,6 +76,36 @@ def locate(scene, bank):
     return result
 
 
+
+def rim_center(gray, pixel):
+    """Fit the visible lip of this upright bottle at the surveyed 640x480 scale."""
+    x, y = map(round, pixel)
+    if not (34 <= x < 606 and 34 <= y < 446):
+        return None
+    crop = gray[y-33:y+34, x-33:x+34]
+    smooth = cv2.GaussianBlur(crop, (5, 5), 1.1)
+    gx = cv2.Sobel(smooth, cv2.CV_32F, 1, 0)
+    gy = cv2.Sobel(smooth, cv2.CV_32F, 0, 1)
+    angles = np.arange(48) * np.pi / 24
+    rotation = np.linspace(0, np.pi, 12, endpoint=False)[:, None, None]
+    rx, ry = np.array([[11, 14], [12, 15], [13, 16], [14, 16], [15, 16]]).T[:, :, None]
+    u, v = rx*np.cos(angles), ry*np.sin(angles)
+    dx = (u*np.cos(rotation) - v*np.sin(rotation)).reshape(-1, 48)
+    dy = (u*np.sin(rotation) + v*np.cos(rotation)).reshape(-1, 48)
+    i, j = np.mgrid[-9:10, -9:10].reshape(2, -1, 1, 1)
+    xx = np.rint(33 + dx + i).astype(int)
+    yy = np.rint(33 + dy + j).astype(int)
+    # Reward edge support around the whole lip, including its weakest sectors.
+    radial = abs(gx[yy, xx]*dx + gy[yy, xx]*dy) / np.hypot(dx, dy)
+    sectors = np.minimum(radial, 45).reshape(len(i), -1, 8, 6).mean(axis=3)
+    quality = .7*sectors.mean(axis=2) + .3*np.sort(sectors, axis=2)[:, :, :3].mean(axis=2)
+    idx, shape = np.unravel_index(quality.argmax(), quality.shape)
+    shift = [int(i[idx, 0, 0]), int(j[idx, 0, 0])]
+    if quality.max() < 30 or sectors[idx, shape].min() < 13 or max(map(abs, shift)) == 9:
+        return None
+    return [x + shift[0], y + shift[1]]
+
+
 def review(first, second, bank):
     if first.read_bytes() == second.read_bytes():
         raise ValueError("Need two distinct overhead captures")

@@ -69,7 +69,7 @@ def empty_landing_check(reference, images, bounds, workspace):
 
 def full_scene_plan(args, first, second, scratch, base, joints, pads):
     from rule_sort import COLORS, camera_point, make_runner, project
-    from scene_pickups import review
+    from scene_pickups import review, rim_center
 
     with np.load(args.pickup_bank, allow_pickle=False) as bank:
         hits = review(first, second, bank)
@@ -94,6 +94,14 @@ def full_scene_plan(args, first, second, scratch, base, joints, pads):
             if args.rim_height_mm is None:
                 hit["status"] = "needs_rim_height"
                 continue
+            centers = [rim_center(cv2.imread(str(path), cv2.IMREAD_GRAYSCALE), pixel)
+                       for path in (first, second)]
+            hit["rim_centers"] = centers
+            if None in centers or math.dist(*centers) > 3:
+                hit["status"] = "needs_rim_review"
+                continue
+            hit["template_pixel"] = pixel
+            pixel = hit["pixel"] = np.mean(centers, axis=0).round(1).tolist()
             runner = make_runner(args)
             xy = [0, 0]
             for _ in range(4):
@@ -315,7 +323,12 @@ def main():
     parser.add_argument("--learn-pickups", action="store_true")
     parser.add_argument("--seconds", type=int, default=0)
     parser.add_argument("--interval", type=int, default=20)
+    parser.add_argument("--pi-host", help="Use a stopped Pi for capture and compute on this host")
+    parser.add_argument("--pi-bundle")
+    parser.add_argument("--host-key-alias")
     args = parser.parse_args()
+    if args.pi_host and (not args.pi_bundle or args.frames):
+        parser.error("Remote capture requires --pi-bundle and cannot use --frames")
     if args.rim_height_mm is not None and not (0 < args.rim_height_mm < 250):
         parser.error("Invalid upright rim height")
     if args.pickup_bank and args.plan_relocation:
@@ -333,7 +346,11 @@ def main():
             frame = None
             try:
                 expected = load(args.annotations)["start_joints"]
-                first, second, joints = (*args.frames, expected) if args.frames else capture_pair(scratch, expected)
+                if args.pi_host:
+                    from host_capture import remote_pair
+                    first, second, joints = remote_pair(args, scratch, expected)
+                else:
+                    first, second, joints = (*args.frames, expected) if args.frames else capture_pair(scratch, expected)
                 folders = args.relocation[:]
                 if args.relocation_root:
                     registered_at = max(args.reference.stat().st_mtime, args.annotations.stat().st_mtime)
@@ -343,6 +360,14 @@ def main():
                 recent = []
                 updates = last_pickups(folders, recent)
                 result = observe(args, first, second, joints, scratch, updates, recent[-8:])
+                if args.pi_host:
+                    result["camera_pair"] = args.pair_metrics
+                    for name in ("wrist-first.jpg", "wrist-second.jpg", "first.jpg"):
+                        data = (scratch / name).read_bytes()
+                        result["camera_pair"][name] = hashlib.sha256(data).hexdigest()
+                        tmp = args.out / (name+".tmp")
+                        tmp.write_bytes(data)
+                        tmp.replace(args.out / name)
                 frame = second
             except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:
                 result = {"status": "scene_unavailable", "reason": str(error)}

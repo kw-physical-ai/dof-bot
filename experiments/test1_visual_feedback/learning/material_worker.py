@@ -18,16 +18,18 @@ def main():
     parser.add_argument("--dataset", required=True, type=Path)
     parser.add_argument("--bundle", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
-    parser.add_argument("--seconds", required=True, type=int)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--seconds", type=int, default=0)
+    mode.add_argument("--offline-once", action="store_true", help="Evaluate a local snapshot without Pi access")
     args = parser.parse_args()
     deadline = time.monotonic() + args.seconds
     last = None
     print(json.dumps({"event": "started", "duration_seconds": args.seconds}), flush=True)
-    while time.monotonic() < deadline:
+    while args.offline_once or time.monotonic() < deadline:
         stop = Path("/tmp/test1_paper_live.stop").is_file()
-        busy = subprocess.run(["pgrep", "-f", "[r]ule_sort.py"], stdout=subprocess.DEVNULL,
+        busy = not args.offline_once and subprocess.run(["pgrep", "-f", "[r]ule_sort.py"], stdout=subprocess.DEVNULL,
                               check=False).returncode != 1
-        if stop and not busy:
+        if args.offline_once or (stop and not busy):
             snapshot = (args.dataset / "grasp-index.jsonl").read_text()
             if snapshot and snapshot != last:
                 try:
@@ -49,6 +51,10 @@ def main():
                         subprocess.run([*command, "--paired"], check=True)
                         subprocess.run([*command, "--wrist"], check=True)
                     last = snapshot
+        if args.offline_once:
+            if not last:
+                raise ValueError("No valid snapshot")
+            break
         time.sleep(min(60, max(0, deadline - time.monotonic())))
     print(json.dumps({"event": "finished"}), flush=True)
 
