@@ -126,7 +126,7 @@ def next_candidate(todo, origin):
     return min(itertools.permutations(todo), key=distance)[0]
 
 
-def episode(model, seed, training=False, baseline=False, trace=False, field_rules=False):
+def episode(model, seed, training=False, baseline=False, trace=False, field_rules=False, *, on_complete=None):
     rng = random.Random(seed)
     items = spawn(rng, allow_outliers=field_rules)
     canvas = rng.uniform(8,12)
@@ -209,8 +209,10 @@ def episode(model, seed, training=False, baseline=False, trace=False, field_rule
                 event("first_contact", xy=contact, observed_inside=on_pad(contact, label))
                 verified = any(d["label"] == label and on_pad(d["xy"], label)
                                for d in inspect(items, rng, model["centers"]))
-                if on_pad(contact, obj["kind"]):
+                if on_pad(contact, obj["kind"]) and obj["kind"] not in credited:
                     credited.add(obj["kind"])
+                    if len(credited) == 3 and on_complete is not None:
+                        on_complete(clock)
                 if verified:
                     expected.add(label)
                 obj["xy"] = (contact[0] + rng.gauss(0, spread), contact[1] + rng.gauss(0, spread))
@@ -253,12 +255,15 @@ def evaluate(model, n, seed, baseline=False, field_rules=False):
     counts=Counter()
     faults=Counter()
     times=[]
+    completion_times = []
     for _ in range(n):
-        count, t, fail, _ = episode(model, rng.getrandbits(64), baseline=baseline, field_rules=field_rules)
+        count, t, fail, _ = episode(model, rng.getrandbits(64), baseline=baseline, field_rules=field_rules,
+                                    on_complete=completion_times.append)
         counts[count]+=1
         faults.update(fail)
         if count==3: times.append(t)
     return dict(episodes=n, sorted_counts={i:counts[i] for i in range(4)},
+                all_three_by_180=sum(t <= 180 for t in completion_times) if field_rules else None,
                 all_three_under_360=sum(t<=360 for t in times),
                 mean_success_sim_s=round(sum(times)/len(times),2) if times else None,
                 failures=dict(faults))

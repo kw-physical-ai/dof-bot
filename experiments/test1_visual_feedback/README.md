@@ -138,3 +138,9 @@ An end-to-end replay on the Pi used the archived vinyl recordings to produce a r
 ## Randomized simulation campaign
 
 `sim/campaign.py` continues training on newly randomized three-material scenes until its time limit. It checks separate held-out scenes at three error levels after each batch and writes a candidate model. Simulated items beyond the reachable workspace are skipped, and credit is based on first contact inside the correct pad. The campaign drives the synthetic camera and geometry only. Its candidate stays separate from the field controller.
+
+## Three-material timing
+
+For a reviewed plan, the field runner accepts `--limit 3` to follow the shortest eligible route in a single recording. The default is one transfer. Queued jobs, custom drops, recoveries and random relocations remain single-transfer operations. The operator reviews the initial scene with the stop marker set. Each subsequent pickup requires a return to home and a fresh object and pad check. An unverified placement stops the batch. A recovery is a separate trial and cannot complete the original timer.
+
+The overhead stream clock includes review and retry time. Each accepted release records its first-contact timestamp. Only a run with three distinct verified placements reports `within_180_seconds`. A contact at exactly 180 seconds qualifies. The field-rules simulation reports `all_three_by_180` at the third distinct correct contact, before the final verification delay. Simulated timing does not predict live review or servo latency.

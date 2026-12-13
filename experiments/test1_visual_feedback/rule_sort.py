@@ -181,10 +181,15 @@ class FrameStream:
         self.phase = "startup"
         self.error = None
         self.reference = cv2.cvtColor(reference, cv2.COLOR_BGR2HSV)
-        self.pickup = self.region(pickup, 19)
-        self.pad = self.region(pad, 22)
-        ref_pad = self.reference[self.pad]
-        self.pad_mask = (ref_pad[:, :, 1] > 85) & (ref_pad[:, :, 2] > 40)
+        self.track_regions(pickup, pad)
+
+    def track_regions(self, pickup, pad):
+        source = self.region(pickup, 19)
+        destination = self.region(pad, 22)
+        ref_pad = self.reference[destination]
+        mask = (ref_pad[:, :, 1] > 85) & (ref_pad[:, :, 2] > 40)
+        # The capture thread must see one consistent pair throughout a frame.
+        self.regions = source, destination, mask
 
     @staticmethod
     def region(point, radius):
@@ -244,11 +249,11 @@ class FrameStream:
                                        "mean_luma": round(float(gray.mean()), 2)}
                         else:
                             hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
-                            src = self.pickup
+                            src, destination, pad_mask = self.regions
                             pickup_change = float(np.mean(cv2.absdiff(hsv[src], self.reference[src]).max(axis=2) > 25))
-                            pad = hsv[self.pad]
-                            hue = np.abs(pad[:, :, 0].astype(int) - self.reference[self.pad][:, :, 0])
-                            pad_change = float(np.mean(((pad[:, :, 1] < 65) | (np.minimum(hue, 180-hue) > 12))[self.pad_mask])) if np.any(self.pad_mask) else None
+                            pad = hsv[destination]
+                            hue = np.abs(pad[:, :, 0].astype(int) - self.reference[destination][:, :, 0])
+                            pad_change = float(np.mean(((pad[:, :, 1] < 65) | (np.minimum(hue, 180-hue) > 12))[pad_mask])) if np.any(pad_mask) else None
                             metrics = {"pickup_change": pickup_change, "pad_change": pad_change}
                         video.write(jpg)
                         with self.condition:
@@ -971,11 +976,21 @@ def execute(args, runner, reference, selected, spec):
     if spec.get("resume_vinyl_release") is True:
         return resume_vinyl_release(runner, spec, reference)
     finished = []
+    contacts = {}
     for name in selected:
         if time.monotonic() >= args.deadline:
             raise Stop("Time limit reached between transfers")
         pixel = spec["objects"][name]
         pad_key = COLORS[name]
+        if len(selected) > 1:
+            runner.stream.track_regions(pixel, spec["pads"][pad_key])
+            if finished:
+                current = runner.rig.read()
+                if max(abs(a-b) for a, b in zip(current, HOME)) > 3 or STOP.exists():
+                    raise Stop("The previous transfer did not finish at the expected home pose")
+                runner.open_trace = [current]
+                runner.jaw_authorized = False
+                runner.visual_shift = None
         before, frame = runner.frame(f"{name}_before")
         pad = (spec["relocation"]["pixel"] if "relocation" in spec
                else verify_pad(reference, before, pad_key, spec["pads"][pad_key]))
@@ -1073,7 +1088,13 @@ def execute(args, runner, reference, selected, spec):
         if receipt is None:
             raise Stop(f"{name}: contact within the destination pad was not verified")
         finished.append(name)
-    runner.log("result", placed=finished, count=len(finished))
+        contacts[name] = receipt["camera_t"]
+        runner.log("transfer_complete", material=name, contact_seconds=contacts[name],
+                   placed=list(finished), remaining_seconds=round(180 - contacts[name], 3))
+    timing = {}
+    if set(contacts) == set(COLORS):
+        timing = dict(first_contact_seconds=contacts, within_180_seconds=max(contacts.values()) <= 180)
+    runner.log("result", placed=finished, count=len(finished), **timing)
 
 
 def run(args):
@@ -1095,8 +1116,13 @@ def run(args):
     selected = spec["routes"][0]["order"][:args.limit]
     # The explicit launcher requested motion. Capture and validate while still stopped.
     name = selected[0]
-    if len(selected) != 1:
-        raise Stop("Use one reviewed transfer per frame-indexed trial")
+    if len(selected) > 1:
+        if len(set(selected)) != len(selected) or not set(selected).issubset(COLORS):
+            raise Stop("A batch requires distinct, known materials")
+        if any(key in spec for key in ("relocation", "resume_vinyl_release", "drop_pixel")):
+            raise Stop("Recovery and custom landings require a single transfer")
+        if "queue_expires_unix_s" in spec:
+            raise Stop("Queued jobs are scoped to one transfer")
     wrist_folder = args.out / "wrist"
     wrist_folder.mkdir()
     observation_goal = spec["relocation"]["pixel"] if "relocation" in spec else spec["pads"][COLORS[name]]
@@ -1135,10 +1161,11 @@ def run(args):
                         raise Stop("The held vinyl or the red pad changed during recovery")
                 elif "relocation" not in spec:
                     verify_pad(reference, before, COLORS[name], spec["pads"][COLORS[name]])
-            if spec.get("require_prestart_review") is True:
+            if len(selected) > 1 or spec.get("require_prestart_review") is True:
+                name = selected[0]
                 marker = STOP.stat().st_mtime_ns
                 decision = runner.visual_gate("prestart", frame, stopped=True, material=name,
-                                              pickup_px=spec["objects"][name], measured=initial)
+                                              pickup_px=spec["objects"][name], measured=initial, ordered=selected)
                 if decision["action"] != "proceed" or decision.get("work_area_clear") is not True:
                     raise Stop("The staged trial needs a clear work area and an approved start")
                 current, frame = runner.frame("prestart_recheck")
@@ -1150,6 +1177,11 @@ def run(args):
                         raise Stop("The random destination changed after start review")
                 else:
                     verify_pad(before, current, COLORS[name], spec["pads"][COLORS[name]])
+                for other in selected[1:]:
+                    if not same_patch(before, current, spec["objects"][other]):
+                        raise Stop(f"{other}: pickup changed after the batch review")
+                    color = COLORS[other]
+                    verify_pad(before, current, color, spec["pads"][color])
             runner.log("start", joints=initial, ordered=selected, frame=frame)
             runner.open_trace = [initial]
             STOP.unlink()
