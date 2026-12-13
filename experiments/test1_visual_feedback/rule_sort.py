@@ -39,8 +39,10 @@ FIXED_DROPS = {
 }
 
 
-def placement_poses(material, grip):
+def placement_poses(material, grip, *, blue_right=False):
     joints, opening = FIXED_DROPS[material]
+    if material == "paper" and blue_right:
+        joints = ((83, 21, 64, 70, 90),)
     return [[*q, grip] for q in joints] + [[*joints[-1], opening]]
 
 
@@ -1067,7 +1069,7 @@ def execute(args, runner, reference, selected, spec):
                 raise Stop("The random relocation could not be verified")
             runner.log("result", placed=[], count=0, relocated=[name])
             return
-        poses = placement_poses(name, grip)
+        poses = placement_poses(name, grip, blue_right=spec.get("blue_right") is True)
         if "drop_pixel" in spec:
             point = camera_point(spec["drop_pixel"], runner.canvas([0, 0]), runner.cam)
             point[2] = spec["drop_tcp_height_mm"]

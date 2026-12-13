@@ -77,6 +77,12 @@ def full_scene_plan(args, first, second, scratch, base, joints, pads):
              if key in base}
     fresh.update(objects={}, known_pad_pixels=pads, start_joints=joints,
                  workspace_footprint_pixels={}, reviewed_pickup_xy={})
+    memory = []
+    if getattr(args, "learn_pickups", False):
+        from pickup_memory import reuse_pickup, successful_pickups
+        camera = base.get("camera_override") or load(args.camera)
+        memory = successful_pickups(args.relocation_root, camera)
+        scenes = [image_features(first), image_features(second)]
     for name, hit in hits.items():
         if hit["status"] != "candidate" or COLORS[name] not in pads:
             continue
@@ -96,6 +102,11 @@ def full_scene_plan(args, first, second, scratch, base, joints, pads):
             footprint = project([*xy, runner.canvas(xy)], runner.cam)
             fresh["workspace_footprint_pixels"][name] = footprint.tolist()
             fresh["reviewed_pickup_xy"][name] = xy.tolist()
+        elif memory:
+            learned = reuse_pickup(memory, name, pixel, scenes, camera)
+            if learned is not None:
+                fresh["reviewed_pickup_xy"][name] = learned["xy"]
+                hit["pickup_memory_trial"] = learned["trial"]
         fresh["objects"][name] = pixel
     path = scratch / "candidate-annotations.json"
     path.write_text(json.dumps(fresh))
@@ -307,8 +318,8 @@ def main():
     args = parser.parse_args()
     if args.rim_height_mm is not None and not (0 < args.rim_height_mm < 250):
         parser.error("Invalid upright rim height")
-    if args.pickup_bank and (args.plan_relocation or args.learn_pickups):
-        parser.error("Full-frame proposals do not reuse a previous pickup or relocation")
+    if args.pickup_bank and args.plan_relocation:
+        parser.error("Full-frame proposals cannot request relocation")
     if args.seconds < 0 or args.interval < 5 or (args.frames and args.seconds):
         parser.error("Replay uses one frame pair. Live observation requires a nonnegative duration and an interval of at least five seconds.")
     if args.learn_pickups and args.relocation_root is None:
