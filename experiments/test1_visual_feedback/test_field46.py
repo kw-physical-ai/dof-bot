@@ -68,3 +68,15 @@ class FieldTests(TestCase):
         shifted[280:420] = np.roll(shifted[280:420], -9, axis=1)
         self.assertEqual(relative_shift(image, shifted), [-9, 0])
         self.assertIsNone(relative_shift(image*0, shifted))
+
+    def test_centered_neck(self):
+        from rule_sort import centered_neck
+        self.assertTrue(centered_neck([13.5, 14.1]))
+        for bad in (None, [13], [12, 14.5], [10, 10], [17, 17], [float("nan"), 14]):
+            self.assertFalse(centered_neck(bad))
+
+    def test_stop_on_first_missed_open_command(self):
+        from rule_sort import check_jaw_opening, Stop
+        with self.assertRaises(Stop):
+            check_jaw_opening(126, 134)
+        check_jaw_opening(126, 127)
