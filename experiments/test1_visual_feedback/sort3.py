@@ -223,10 +223,69 @@ def score_lift(process, folder, events):
     return f"Model {result['score']:+.2f}{aux} | {result['verdict']} | verify visually"
 
 
+def fetch_lift_view(path, dest, prefix, lo, hi):
+    if not (type(lo) is int and type(hi) is int and 0 < lo < hi <= lo+300):
+        raise ValueError("Invalid lift clip bounds")
+    if prefix not in ("","wrist/"):
+        raise ValueError("Invalid camera")
+    source = f"cd {path}/{prefix} && "
+    raw = remote(source+f"sed -n '{lo},{hi}p;{hi}q' frames.jsonl")
+    rows = list(map(json.loads,raw.splitlines()))
+    if [row["frame"] for row in rows] != list(range(lo,hi+1)):
+        raise ValueError("Incomplete lift index")
+    start = rows[0]["offset"]
+    size = 0
+    for row in rows:
+        if (type(row["offset"]) is not int or row["offset"]<0 or row["offset"]!=start+size or
+                type(row["bytes"]) is not int or not 0 < row["bytes"] <= 1024*1024):
+            raise ValueError("Invalid lift clip extent")
+        row["offset"] = size
+        size += row["bytes"]
+    if size>16000000:
+        raise ValueError("Lift clip exceeds limit")
+    data = remote(source+f"tail -c +{start+1} frames.mjpeg | head -c {size}")
+    if len(data)!=size:
+        raise ValueError("Truncated lift clip")
+    root = dest/prefix
+    root.mkdir(parents=True,exist_ok=True)
+    (root/"frames.jsonl").write_text("".join(json.dumps(row)+"\n" for row in rows))
+    (root/"frames.mjpeg").write_bytes(data)
+
+
+def motion_score(path, folder, events, weights):
+    from concurrent.futures import ThreadPoolExecutor
+    from tempfile import TemporaryDirectory
+    import lift_motion
+    lift = events[-1]
+    start = max(i for i,e in enumerate(events) if e["event"]=="acquire")
+    ac = events[start]
+    grip = next(e for e in reversed(events[start:]) if e["event"]=="grip")
+    # Use the same interval as training even after a refreshed still-image review.
+    lift = next(e for e in events[start:] if e["event"]=="visual_review"
+                and e.get("phase")=="lift" and e["camera_frame"]>grip["camera_frame"])
+    if not (lift["material"]==grip["material"]==ac["material"]):
+        raise ValueError("Lift material changed")
+    with TemporaryDirectory() as tmp:
+        with ThreadPoolExecutor(2) as pool:
+            tasks = [pool.submit(fetch_lift_view,path,Path(tmp),prefix,grip[k],lift[k])
+                     for prefix,k in (("","camera_frame"),("wrist/","wrist_frame"))]
+            for task in tasks:
+                task.result()
+        data = lift_motion.measure(tmp,ac["pixel"],grip,lift)
+    value = lift_motion.score(weights[lift["material"]]["weights"],data)
+    with (folder/"motion.jsonl").open("a") as log:
+        print(json.dumps(dict(data,frame=lift["frame"],score=value)),file=log)
+    if data["tracks"] < 8 or abs(value) < .15:
+        return "flow uncertain"
+    return f"flow {value:+.2f}"
+
+
 def supervise(stream, stage, process):
     plan = json.loads((stage/"plan.json").read_text())
     folder = stage/"results"
     (folder/"wrist").mkdir(parents=True)
+    weights_path = Path(os.environ.get("BUNDLE","."))/"models/motion.json"
+    weights = json.loads(weights_path.read_text()) if weights_path.is_file() else None
     events, path, release, success = [], None, None, False
     for line in stream:
         if line.startswith("Pi trial: "):
@@ -267,8 +326,12 @@ def supervise(stream, stage, process):
             if first == second or second != name:
                 raise ValueError("Bad wrist pair")
             download(path,folder,"wrist/"+first)
+            if "wrist_middle" in e:
+                download(path,folder,"wrist/"+e["wrist_middle"])
         if e["phase"] == "lift":
             score = score_lift(process,folder,events)
+            if weights:
+                score += " | " + motion_score(path,folder,events,weights)
         if e["phase"] == "placement":
             # Copy only the indexed contact window over the LAN.
             lo,hi = e["contact_window"]

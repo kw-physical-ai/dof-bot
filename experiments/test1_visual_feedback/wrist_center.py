@@ -33,13 +33,13 @@ def locate(gray):
 
 def observation_step(frames):
     hits = [locate(im) for im in frames]
-    if len(hits) < 2 or None in hits or any(np.array_equal(a, b) for a, b in zip(frames, frames[1:])):
+    if len(hits) < 2 or None in hits or any(np.array_equal(a, b) for i,a in enumerate(frames) for b in frames[i+1:]):
         return {"status": "missing_rim"}
     centers = np.array([hit["center"] for hit in hits])
     # At least two distinct captures must support the same center.
     if max(np.ptp(centers, axis=0)) > 5:
         return {"status": "unstable_rim"}
-    x, y = np.median(centers, axis=0)
+    x, y = np.mean(centers, axis=0) if len(frames)==3 else np.median(centers, axis=0)
     # Local slope observed on approach, including the shoulder's effect on x.
     shoulder = (239.5-y)/14
     yaw = (319.5-x-.9*shoulder)/21
@@ -57,8 +57,13 @@ def trial_observation(root):
     names = event["wrist_pair"]
     if len(names) != 2 or names[-1] != event["frame"] or any(Path(n).name != n for n in names):
         raise ValueError("Mismatched observation pair")
+    if "wrist_middle" in event:
+        middle = event["wrist_middle"]
+        if middle in names or Path(middle).name != middle:
+            raise ValueError("Invalid middle wrist frame")
+        names = [names[0],middle,names[1]]
     result = observation_step([cv2.imread(str(root / "wrist" / n), 0) for n in names])
-    result.update(frame=event["frame"], measured=event["measured"], response=event["response"])
+    result.update(samples=len(names),frame=event["frame"], measured=event["measured"], response=event["response"])
     return result
 
 

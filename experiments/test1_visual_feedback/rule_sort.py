@@ -473,13 +473,13 @@ class RuleRunner(Runner):
         for attempt in range(3):
             time.sleep(.6)
             _, first = self.frame("wrist_sample")
-            time.sleep(.25)
+            _, middle = self.frame("wrist_middle")
             current, second = self.frame("wrist_check")
             if not same_patch(reference, current, pixel):
                 raise Stop("Bottle changed during observation")
             measured = self.rig.read()
             decision = self.visual_gate("wrist_center", second, material="plastic", measured=measured,
-                                        wrist_pair=[first, second], pickup_px=pixel)
+                                        wrist_pair=[first, second], wrist_middle=middle, pickup_px=pixel)
             if decision["action"] == "stop":
                 raise Stop("Wrist observation declined")
             center = decision.get("center")

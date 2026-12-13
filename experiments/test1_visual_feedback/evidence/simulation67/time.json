@@ -1,0 +1,79 @@
+{
+  "counts": {
+    "paper": 8,
+    "vinyl": 5,
+    "plastic": 1
+  },
+  "columns": [
+    "recorded",
+    "subtract_review_windows"
+  ],
+  "orders": {
+    "paper-plastic-vinyl": {
+      "combinations": 40,
+      "fastest_s": [
+        427.32,
+        215.8
+      ],
+      "within_180": [
+        0,
+        0
+      ]
+    },
+    "paper-vinyl-plastic": {
+      "combinations": 40,
+      "fastest_s": [
+        427.13,
+        217.74
+      ],
+      "within_180": [
+        0,
+        0
+      ]
+    },
+    "plastic-paper-vinyl": {
+      "combinations": 40,
+      "fastest_s": [
+        427.32,
+        215.8
+      ],
+      "within_180": [
+        0,
+        0
+      ]
+    },
+    "plastic-vinyl-paper": {
+      "combinations": 40,
+      "fastest_s": [
+        431.4,
+        220.38
+      ],
+      "within_180": [
+        0,
+        0
+      ]
+    },
+    "vinyl-paper-plastic": {
+      "combinations": 40,
+      "fastest_s": [
+        427.13,
+        217.74
+      ],
+      "within_180": [
+        0,
+        0
+      ]
+    },
+    "vinyl-plastic-paper": {
+      "combinations": 40,
+      "fastest_s": [
+        431.4,
+        220.38
+      ],
+      "within_180": [
+        0,
+        0
+      ]
+    }
+  }
+}

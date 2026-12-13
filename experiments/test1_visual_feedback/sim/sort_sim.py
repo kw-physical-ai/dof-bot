@@ -126,7 +126,9 @@ def next_candidate(todo, origin):
     return min(itertools.permutations(todo), key=distance)[0]
 
 
-def episode(model, seed, training=False, baseline=False, trace=False, field_rules=False, *, on_complete=None):
+def episode(model, seed, training=False, baseline=False, trace=False, field_rules=False, *, on_complete=None, measurements=1, min_clearance=2.):
+    if measurements < 1 or min_clearance < 2:
+        raise ValueError("Invalid simulation settings")
     rng = random.Random(seed)
     items = spawn(rng, allow_outliers=field_rules)
     canvas = rng.uniform(8,12)
@@ -176,15 +178,17 @@ def episode(model, seed, training=False, baseline=False, trace=False, field_rule
         # The policy has only a material height prior; true surface height is
         # used by the environment to evaluate contact, never to plan a grasp.
         h_est=model["height_priors"][label]
-        z=10+h_est-depth+rng.gauss(0,NOISE["z_sigma_mm"])
-        pick=(xy[0]+rng.gauss(0,NOISE["pick_sigma_mm"]),xy[1]+rng.gauss(0,NOISE["pick_sigma_mm"]))
+        # Idealized independent measurements reduce random noise, never systematic bias.
+        scale=math.sqrt(measurements)
+        z=10+h_est-depth+rng.gauss(0,NOISE["z_sigma_mm"]/scale)
+        pick=(xy[0]+rng.gauss(0,NOISE["pick_sigma_mm"]/scale),xy[1]+rng.gauss(0,NOISE["pick_sigma_mm"]/scale))
         obj=min(items,key=lambda o:math.dist(pick,o["xy"]))
         duration=7+math.dist(pick,(0,0))/60
         clock+=duration
         event("approach", xy=pick, commanded_tip_z=z)
         lo,hi=SPECS[obj["kind"]][2:]
         penetration=canvas+obj["h"]-z
-        if z < canvas+2:
+        if z < canvas+min_clearance:
             outcome="floor_margin"
         elif math.dist(pick,obj["xy"])>9 or not 1.5<=penetration<=.85*obj["h"]:
             outcome="miss"
@@ -232,6 +236,8 @@ def episode(model, seed, training=False, baseline=False, trace=False, field_rule
             if outcome=="floor_margin": reward=-5.
             if field_rules and outcome in ("miss", "grip_miss") and math.dist(pick, obj["xy"]) <= 14:
                 obj["xy"] = (obj["xy"][0] + rng.gauss(0, 6), obj["xy"][1] + rng.gauss(0, 6))
+                if trace:
+                    events[-1]["displaced"] = dict(kind=obj["kind"],xy=obj["xy"])
         if training:
             model["visits"][label][action]+=1
             q[action]+=(reward-q[action])/model["visits"][label][action]

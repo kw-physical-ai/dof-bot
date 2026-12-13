@@ -1,0 +1,51 @@
+<!DOCTYPE html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DOFBOT · 가상 분리 실험</title>
+<style>
+*{box-sizing:border-box}body{max-width:1100px;margin:auto;padding:4vh 4vw;background:#f8fafc;color:#17273a;font:16px/1.55 system-ui}h1{letter-spacing:-.05em;margin:4px 0;font-size:clamp(26px,4vw,42px)}small{font-weight:700;letter-spacing:.15em;color:#21548d}p{color:#405570}section{display:grid;grid-template-columns:1.65fr 1fr;gap:24px}svg{background:white;border:1px solid #d6dfe8;border-radius:10px;width:100%}select,button{font:inherit;padding:6px 12px;border:1px solid #b4c3d4;border-radius:5px;color:#173453;background:white;margin:3px}input{width:100%}ol{height:330px;overflow:auto;padding:0;list-style:none;margin:0}li{padding:5px;font-size:14px;border-bottom:1px solid #d6dfe8;cursor:pointer}li.on{background:#d6eaff;color:#102742;font-weight:bold}b{font-variant-numeric:tabular-nums}th,td{text-align:right;padding:8px;border-bottom:1px solid #d6dfe8}th:first-child,td:first-child{text-align:left}table{border-collapse:collapse;width:100%}@media(max-width:740px){section{display:block}ol{height:160px}}
+</style>
+<small>DOFBOT　/　SIMULATION</small><h1>물체 위치와 집기 오차가 분리에 미치는 영향</h1>
+<p>같은 초기 배치에서 한 번 측정한 경우와 독립 오차를 세 번 평균한 경우를 비교합니다. 모터를 제어하지 않는 가상 실험입니다.</p>
+<select id="scene" aria-label="배치"></select><select id="mode" aria-label="측정 방식"><option>측정 1회</option><option>독립 측정 3회 평균 가정</option></select>
+<section><div><svg id="plot" viewBox="0 0 640 360"></svg>
+<input type="range" id="step" min="0" aria-label="동작 순서">
+<button id="prev">이전</button><button id="next">다음</button>　<b id="time"></b></div>
+<div><h3 id="summary"></h3><ol id="log"></ol></div></section>
+<h2>가상 시간 180초 안에 세 물체 모두 분리</h2>
+<table><thead><tr><th>수평 / 높이 오차 σ</th><th>1회</th><th>3회 평균 가정</th></tr></thead><tbody id="rows"></tbody></table>
+<p>조건별 무작위 배치 <span id="total"></span>건. 바닥 여유 기준은 6mm이며 작업 범위 밖 물체도 분모에 포함합니다. 가상 카메라는 평면 투영을 사용합니다. 실제 모터 응답, 손끝 가림, 검토 대기 시간은 재현하지 않습니다. 점선은 목표를 향한 평면 경로입니다.</p>
+<script>
+const data=/*DATA*/;
+const $=id=>document.getElementById(id),color={paper:'#2157b4',vinyl:'#bf3348',plastic:'#087759'},label={paper:'종이',vinyl:'비닐',plastic:'PET'};
+const words={start:'초기 배치',skip:'범위 밖 건너뜀',select:'목표 선택',approach:'접근',grasp:'집기',lift:'들기',transport:'고정 위치로 이동',first_contact:'첫 접촉',release:'놓은 뒤 정지 위치',verify:'관찰 판정',end:'종료',miss:'위치 오차',grip_miss:'닫힘 오차',held:'들림',floor_margin:'바닥 여유 부족'};
+const steps=$('step'),sc=$('scene'),mo=$('mode');
+data.scenes.forEach((v,i)=>sc.add(new Option('배치 '+(i+1)+' · '+v[0].count+' → '+v[1].count+'개',i)));
+$('total').textContent=data.stats.test_per_setting.toLocaleString();
+for(const [i,z] of [[3,2],[6,4],[12,6]]){$('rows').innerHTML+='<tr><td>'+i+' / '+z+' mm</td>'+[1,3].map(k=>{let n=data.stats[i][k].within_sim_180;return '<td>'+n+' ('+(n*100/data.stats.test_per_setting).toFixed(2)+'%)</td>'}).join('')+'</tr>'}
+function draw(reset=false){
+ const trial=data.scenes[sc.selectedIndex][mo.selectedIndex],ev=trial.events;
+ steps.max=ev.length-1;if(reset)steps.value=0;
+ let out='<path d="M90 310 A230 230 0 0 1 550 310 Z" fill="#f5f8fc" stroke="#91a7bc" stroke-dasharray="5 4"/>';
+ const xy=p=>[320+p[0],310-p[1]];
+ for(let [key,p] of Object.entries(data.pads)){let [x,y]=xy(p);out+='<rect x="'+(x-20)+'" y="'+(y-20)+'" width="40" height="40" fill="'+color[key]+'" opacity=".22"/><text text-anchor="middle" x="'+x+'" y="'+(y-26)+'" fill="'+color[key]+'">'+label[key]+'</text>'}
+ let obj=Object.fromEntries(ev[0].objects.map(o=>[o.kind,o.xy])),hand=[0,0],held=null,key='',lines='';
+ ev.forEach((e,i)=>{
+ if(e.classified)key=e.classified;
+ let note=label[e.label||e.classified]||words[e.result]||'';
+ if(e.stage==='first_contact')note=e.observed_inside?'영역 안':'영역 밖';
+ if(e.stage==='verify')note=e.observed_on_pad?'검출':'미검출';
+ lines+='<li data-i="'+i+'" class="'+(i==steps.value?'on':'')+'">'+e.t.toFixed(1)+' s　'+words[e.stage]+' '+note+'</li>';
+ if(i>+steps.value)return;
+ if(e.stage==='approach'||e.stage==='transport'){const target=e.xy||e.target;out+='<path d="M'+xy(hand)+' L'+xy(target)+'" stroke="#6d8098" stroke-dasharray="4 4"/>';hand=target}
+ if(e.stage==='grasp'&&e.result==='held')held=Object.keys(obj).sort((a,b)=>Math.hypot(obj[a][0]-hand[0],obj[a][1]-hand[1])-Math.hypot(obj[b][0]-hand[0],obj[b][1]-hand[1]))[0];
+ if(held)obj[held]=e.xy||hand;
+ if(e.stage==='release'&&held){obj[held]=e.settled_xy;held=null}
+ if(e.objects)for(let o of e.objects)obj[o.kind]=o.xy;
+ if(e.displaced)obj[e.displaced.kind]=e.displaced.xy;
+ });
+ for(let [k,p] of Object.entries(obj)){let [x,y]=xy(p);out+='<circle cx="'+x+'" cy="'+y+'" r="10" fill="'+color[k]+'"/><text text-anchor="middle" x="'+x+'" y="'+(y+26)+'">'+label[k]+'</text>'}
+ let [x,y]=xy(hand);out+='<circle cx="'+x+'" cy="'+y+'" r="16" fill="none" stroke="#182c46" stroke-width="3"/>';
+ $('plot').innerHTML=out;$('time').textContent='가상 '+ev[steps.value].t.toFixed(1)+'초';$('summary').textContent='최종 '+trial.count+' / 3개 · '+trial.seconds+'초';$('log').innerHTML=lines;
+ const hit=$('log').querySelector('.on');$('log').scrollTop=hit.offsetTop-$('log').firstChild.offsetTop-80
+}
+sc.onchange=mo.onchange=()=>draw(true);steps.oninput=()=>draw();$('prev').onclick=()=>{steps.stepDown();draw()};$('next').onclick=()=>{steps.stepUp();draw()};$('log').onclick=e=>{if(e.target.dataset.i){steps.value=e.target.dataset.i;draw()}};draw(true)
+</script></html>

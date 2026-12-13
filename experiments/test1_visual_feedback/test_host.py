@@ -57,6 +57,9 @@ class HostTests(unittest.TestCase):
         center = lip(320, 240)
         pair = [center, lip(321, 239)]
         self.assertEqual(observation_step(pair)["status"], "centered")
+        self.assertEqual(observation_step(pair+[lip(319,241)])["status"], "centered")
+        self.assertEqual(observation_step(pair+[center])["status"], "missing_rim")
+        self.assertEqual(observation_step(pair+[lip(287,239)])["status"], "unstable_rim")
         self.assertNotEqual(observation_step([center, center])["status"], "centered")
         self.assertEqual(observation_step([center, lip(286, 238)])["status"], "unstable_rim")
         left = observation_step([lip(280, 240), lip(281, 239)])

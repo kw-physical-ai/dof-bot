@@ -1,0 +1,17 @@
+{
+  "all_intervals": 23,
+  "complete": 23,
+  "trials": 10,
+  "1": {
+    "mean_px": 0.8678,
+    "median_px": 1.0
+  },
+  "2": {
+    "mean_px": 0.6508,
+    "median_px": 0.5
+  },
+  "3": {
+    "mean_px": 0.591,
+    "median_px": 0.3333
+  }
+}
