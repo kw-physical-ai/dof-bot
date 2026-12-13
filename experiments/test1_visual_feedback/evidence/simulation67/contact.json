@@ -1,0 +1,265 @@
+{
+  "axis_mm": [
+    140.56,
+    156.19,
+    94.35
+  ],
+  "balanced": 319,
+  "original_visible": 0,
+  "virtual_visible": 106,
+  "top": [
+    {
+      "q": [
+        138,
+        65,
+        56,
+        2,
+        137,
+        142
+      ],
+      "samples": 135,
+      "visible": 135,
+      "contact": 11,
+      "both": 11
+    },
+    {
+      "q": [
+        138,
+        65,
+        56,
+        2,
+        136,
+        142
+      ],
+      "samples": 135,
+      "visible": 135,
+      "contact": 10,
+      "both": 10
+    },
+    {
+      "q": [
+        138,
+        68,
+        50,
+        6,
+        132,
+        140
+      ],
+      "samples": 135,
+      "visible": 135,
+      "contact": 9,
+      "both": 9
+    },
+    {
+      "q": [
+        138,
+        69,
+        49,
+        6,
+        132,
+        142
+      ],
+      "samples": 135,
+      "visible": 135,
+      "contact": 9,
+      "both": 9
+    },
+    {
+      "q": [
+        138,
+        69,
+        49,
+        6,
+        133,
+        142
+      ],
+      "samples": 135,
+      "visible": 135,
+      "contact": 9,
+      "both": 9
+    }
+  ],
+  "paired_seed": 6701,
+  "study": {
+    "archived": {
+      "q": [
+        138,
+        82,
+        25,
+        22,
+        130,
+        142
+      ],
+      "grid": {
+        "samples": 135,
+        "visible": 135,
+        "contact": 6,
+        "both": 6
+      },
+      "jitter": {
+        "all": {
+          "samples": 500,
+          "visible": 500,
+          "contact": 7,
+          "both": 7
+        },
+        "perfect_joint_1": {
+          "samples": 500,
+          "visible": 500,
+          "contact": 11,
+          "both": 11
+        },
+        "perfect_joint_2": {
+          "samples": 500,
+          "visible": 500,
+          "contact": 3,
+          "both": 3
+        },
+        "perfect_joint_3": {
+          "samples": 500,
+          "visible": 500,
+          "contact": 9,
+          "both": 9
+        },
+        "perfect_joint_4": {
+          "samples": 500,
+          "visible": 500,
+          "contact": 12,
+          "both": 12
+        },
+        "perfect_joint_5": {
+          "samples": 500,
+          "visible": 500,
+          "contact": 9,
+          "both": 9
+        },
+        "residual_0.5": {
+          "samples": 500,
+          "visible": 500,
+          "contact": 24,
+          "both": 24
+        },
+        "residual_0.25": {
+          "samples": 500,
+          "visible": 500,
+          "contact": 33,
+          "both": 33
+        },
+        "residual_0.1": {
+          "samples": 500,
+          "visible": 500,
+          "contact": 78,
+          "both": 78
+        },
+        "forward_bias_5.5mm": {
+          "samples": 500,
+          "visible": 500,
+          "contact": 0,
+          "both": 0
+        },
+        "perfect_xy": {
+          "samples": 500,
+          "visible": 500,
+          "contact": 4,
+          "both": 4
+        },
+        "perfect_angles": {
+          "samples": 500,
+          "visible": 500,
+          "contact": 135,
+          "both": 135
+        }
+      }
+    },
+    "selected": {
+      "q": [
+        138,
+        65,
+        56,
+        2,
+        137,
+        142
+      ],
+      "grid": {
+        "samples": 135,
+        "visible": 135,
+        "contact": 11,
+        "both": 11
+      },
+      "jitter": {
+        "all": {
+          "samples": 500,
+          "visible": 450,
+          "contact": 5,
+          "both": 5
+        },
+        "perfect_joint_1": {
+          "samples": 500,
+          "visible": 442,
+          "contact": 10,
+          "both": 10
+        },
+        "perfect_joint_2": {
+          "samples": 500,
+          "visible": 469,
+          "contact": 3,
+          "both": 3
+        },
+        "perfect_joint_3": {
+          "samples": 500,
+          "visible": 470,
+          "contact": 8,
+          "both": 8
+        },
+        "perfect_joint_4": {
+          "samples": 500,
+          "visible": 455,
+          "contact": 8,
+          "both": 8
+        },
+        "perfect_joint_5": {
+          "samples": 500,
+          "visible": 452,
+          "contact": 5,
+          "both": 5
+        },
+        "residual_0.5": {
+          "samples": 500,
+          "visible": 500,
+          "contact": 26,
+          "both": 26
+        },
+        "residual_0.25": {
+          "samples": 500,
+          "visible": 500,
+          "contact": 46,
+          "both": 46
+        },
+        "residual_0.1": {
+          "samples": 500,
+          "visible": 500,
+          "contact": 92,
+          "both": 92
+        },
+        "forward_bias_5.5mm": {
+          "samples": 500,
+          "visible": 500,
+          "contact": 1,
+          "both": 1
+        },
+        "perfect_xy": {
+          "samples": 500,
+          "visible": 450,
+          "contact": 6,
+          "both": 6
+        },
+        "perfect_angles": {
+          "samples": 500,
+          "visible": 500,
+          "contact": 191,
+          "both": 191
+        }
+      }
+    }
+  }
+}
