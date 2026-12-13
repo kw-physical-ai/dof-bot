@@ -56,6 +56,7 @@ def next_trial(observation, attempts, maximum=2):
     sort_choices = set()
     relocation_choices = set()
     sorted_sites = set()
+    retries = {}
     for material, pixel in sort["objects"].items():
         history = [a for a in attempts if a["material"] == material]
         same_site = [a for a in history if math.dist(a["pixel"], pixel) <= 12]
@@ -66,9 +67,11 @@ def next_trial(observation, attempts, maximum=2):
                for a in since_success) >= maximum:
             deferred[material] = "prestart_reviews_expired"
             continue
-        if sum(a["outcome"] == "stopped" for a in since_success) >= maximum:
+        failures = sum(a["outcome"] == "stopped" for a in since_success)
+        if failures >= maximum:
             deferred[material] = "failed_pickup_site"
             continue
+        retries[material] = failures
         origin = observation.get("tracks", {}).get(material, {}).get("pickup_origin")
         if origin == "relocated":
             sort_choices.add(material)
@@ -84,7 +87,8 @@ def next_trial(observation, attempts, maximum=2):
                 continue
             sorted_sites.add(material)
         relocation_choices.add(material)
-    for route in sort["routes"]:
+    sort_routes = sorted(sort["routes"], key=lambda route: retries.get(route["order"][0], maximum))
+    for route in sort_routes:
         material = route["order"][0]
         if material in sort_choices:
             return {"status": "ready", "action": "sort", "material": material,
@@ -94,6 +98,7 @@ def next_trial(observation, attempts, maximum=2):
         options = relocation.get("relocation_options") or [
             {"route": relocation["routes"][0], "landing": relocation["relocation"]}
         ]
+        options = sorted(options, key=lambda option: retries.get(option["route"]["order"][0], maximum))
         for option in options:
             route = option["route"]
             material = route["order"][0]
@@ -102,7 +107,7 @@ def next_trial(observation, attempts, maximum=2):
                 chosen.pop("relocation_options", None)
                 return {"status": "ready", "action": "relocate", "material": material,
                         "plan": chosen, "deferred": deferred}
-    for route in sort["routes"]:
+    for route in sort_routes:
         material = route["order"][0]
         if material in relocation_choices and material not in sorted_sites:
             chosen = dict(sort, routes=[route])
