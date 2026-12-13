@@ -40,7 +40,7 @@ def screen(cam, plane, pixel):
         for y in (int(yaw), int(yaw)+1):
             for wrist in (85,90,95):
                 seeds.append([y, *np.rint(v[1:4]).astype(int), wrist])
-    ranked, num = search(axis, seeds)
+    ranked, num = search(axis, seeds, jaw_step=1)
     for c in ranked:
         c["view"] = visibility(arm, cam, [*c["pose"], 30])
         c["quality"] = min(c["view"]) - .05*c["score"]
@@ -53,12 +53,21 @@ def screen(cam, plane, pixel):
     for candidate in ranked:
         q = list(candidate["pose"])
         if any(max(abs(x-y) for x,y in zip(q, failed)) <= 1 for failed in
-               [(56,96,9,25,89), (56,95,9,25,89), (56,94,9,25,89), (57,93,9,27,88)]):
+               [(56,96,9,25,89), (56,95,9,25,89), (56,94,9,25,89), (57,93,9,27,88), (57,74,43,4,93)]):
             continue
-        if not all(contact(finger_points(arm, [q[0], q[1]+delta, *q[2:], candidate["jaw"]])-axis, spans)
-                   for delta in (-1, 1)):
-            continue
-        robust.append(candidate)
+        # The first nominal match may miss one edge under shoulder error.
+        # Evaluate the full probe range before discarding this pose.
+        for jaw in range(136, 150):
+            meshes = [finger_points(arm, [q[0], q[1]+delta, *q[2:], jaw])-axis
+                      for delta in (0, -1, 1)]
+            if any(m[:, 2].min() < -14.8 for m in meshes):
+                break
+            contacts = [contact(m, spans) for m in meshes]
+            if all(contacts):
+                worst = max(c[0] for c in contacts)
+                robust.append(dict(candidate, jaw=jaw, score=worst, separation=contacts[0][1],
+                                   quality=min(candidate["view"]) - .05*worst))
+                break
     result["robust"] = len(robust)
     for candidate in sorted(robust, key=lambda x: -x["quality"]):
         q = candidate["pose"]

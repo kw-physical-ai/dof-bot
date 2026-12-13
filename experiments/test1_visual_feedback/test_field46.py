@@ -59,3 +59,12 @@ class FieldTests(TestCase):
         self.assertFalse(stationary_right_bottle(image*0, image*0))
         with self.assertRaises(Stop):
             stationary_right_bottle(image, None)
+
+    def test_wrist_motion_relative_to_board(self):
+        from learning.wrist_push import relative_shift
+        image = np.random.default_rng(3).integers(0, 255, (480, 640), dtype=np.uint8)
+        shifted = np.roll(image, 2, axis=1)
+        self.assertEqual(relative_shift(image, shifted), [0, 0])
+        shifted[280:420] = np.roll(shifted[280:420], -9, axis=1)
+        self.assertEqual(relative_shift(image, shifted), [-9, 0])
+        self.assertIsNone(relative_shift(image*0, shifted))

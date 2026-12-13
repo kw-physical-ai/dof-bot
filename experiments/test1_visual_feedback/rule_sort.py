@@ -1073,6 +1073,16 @@ def confirm_carry(runner, material, tag, lift):
 
 # Camera-specific field experiments. Never extrapolate a path to a new bottle position.
 REVIEWED_NECK_ROUTES = {
+    (367, 290): [
+        [57, 87, 50, 1, 94, 30],
+        [57, 85, 49, 1, 94, 30],
+        [57, 84, 48, 1, 94, 30],
+        [57, 82, 47, 1, 94, 30],
+        [57, 80, 46, 2, 94, 30],
+        [57, 78, 45, 2, 94, 30],
+        [57, 76, 44, 3, 94, 30],
+        [57, 74, 43, 4, 94, 30]
+    ],
     (364.5, 299.0): [
         [56, 108, 16, 21, 89, 30],
         [56, 107, 15, 21, 89, 30],

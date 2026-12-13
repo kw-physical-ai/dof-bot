@@ -37,7 +37,7 @@ def contact(mesh, spans, radius=14):
     return float(max(abs(radii-radius)) + (180-angle)*.05), float(angle)
 
 
-def search(axis, seeds):
+def search(axis, seeds, *, jaw_step=2):
     arm = JawClampedArm()
     spans = tips(arm)
     poses = set()
@@ -53,7 +53,7 @@ def search(axis, seeds):
             reject_contact_pose(pose)
         except ValueError:
             continue
-        for jaw in range(136, 152, 2):
+        for jaw in range(136, 152, jaw_step):
             mesh = finger_points(arm, [*pose, jaw])-axis
             if mesh[:, 2].min() < -14.8:
                 break
