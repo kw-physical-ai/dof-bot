@@ -19,8 +19,16 @@ def build():
         folder = RAW / group
         log = folder / "log.jsonl"
         events = [json.loads(line) for line in log.read_text().splitlines()]
-        grip = f"{int(frame[:3])-1:03d}_" + frame[4:].replace("_lift.jpg", "_grip.jpg")
-        match, = (i for i, e in enumerate(events) if e.get("frame") == grip and e["event"] == "grip")
+        review = next((i for i, e in enumerate(events) if e["event"] == "visual_review"
+                       and e.get("phase") == "lift" and e.get("frame") == frame), None)
+        if review is None:
+            grip = f"{int(frame[:3])-1:03d}_" + frame[4:].replace("_lift.jpg", "_grip.jpg")
+            match, = (i for i, e in enumerate(events) if e["event"] == "grip" and e.get("frame") == grip)
+        else:
+            material = events[review]["material"]
+            match = next(i for i in range(review - 1, -1, -1)
+                         if events[i]["event"] == "grip" and events[i].get("material") == material)
+            grip = events[match]["frame"]
         event = events[match]
         before = next((e for e in reversed(events[:match]) if e["event"] == "pre_close"), {})
         calibration = folder / "camera_fit.json"
@@ -94,9 +102,12 @@ def index_aborted_approaches():
 
 def main():
     rows = build()
-    with (ROOT / "grasp-index.jsonl").open("w") as handle:
+    index = ROOT / "grasp-index.jsonl"
+    temporary = index.with_suffix(".tmp")
+    with temporary.open("w") as handle:
         for row in rows:
             handle.write(json.dumps(row) + "\n")
+    temporary.replace(index)
     paper = [row for row in rows if row["material"] == "paper"]
     folds = []
     for held_out in sorted({r["trial"] for r in paper}):
