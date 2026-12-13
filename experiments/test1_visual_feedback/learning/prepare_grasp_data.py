@@ -73,7 +73,8 @@ def index_aborted_approaches():
         fingers = [event for event in events if event["event"] == "fingers" and event.get("frames")]
         if review_stop:
             frame = log.parent / review_stop["frame"]
-            phase, reason = stop_phases[review_stop["phase"]], review_stop.get("reason")
+            phase = stop_phases[review_stop["phase"]]
+            reason = review_stop.get("reason") or stopped.get("reason")
         elif reviews:
             review = reviews[-1]
             frame = log.parent / review["frame"]
@@ -89,6 +90,14 @@ def index_aborted_approaches():
             continue
         row = {"trial": str(log.parent.relative_to(RAW)), "phase": phase, "outcome": "approach_aborted",
                "frame": str(frame.relative_to(ROOT)), "sha256": sha(frame), "reason": reason}
+        acquired = next((event for event in events if event["event"] == "acquire"), {})
+        reviewed = next((event for event in reversed(events) if event["event"] == "visual_review"
+                         and event.get("frame") == frame.name), {})
+        for key, value in (("material", reviewed.get("material") or acquired.get("material")),
+                           ("pickup_px", acquired.get("pixel")),
+                           ("measured_joints", reviewed.get("measured"))):
+            if value is not None:
+                row[key] = value
         if review_stop is not None and review_stop["event"] == "approach_guard":
             row["decision_source"] = "automatic_guard"
         wrist = log.parent / "wrist" / frame.name

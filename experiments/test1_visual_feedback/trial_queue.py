@@ -32,6 +32,14 @@ def completed_attempts(runtime):
         material = acquired["material"]
         outcome = "stopped"
         landing = None
+        if (material == "plastic" and finished["event"] == "stopped"
+                and not any(row["event"] == "grip" for row in events)
+                and any(row["event"] == "visual_decision" and row.get("phase") == "preclose"
+                        and row.get("action") == "stop"
+                        and (row.get("reason") == "wrist_rim_clipped_and_overhead_far_tip_occluded"
+                             or finished.get("reason") == "Both exterior neck sides were not verified")
+                        for row in events)):
+            outcome = "bottle_view_unverified"
         if material in finished.get("relocated", ()):
             position = next((row for row in reversed(events) if row["event"] == "relocation_result"
                              and row.get("confirmed") is True and row.get("material") == material), None)
@@ -75,9 +83,11 @@ def next_trial(observation, attempts, maximum=2):
                for a in since_success) >= maximum:
             deferred[material] = "prestart_reviews_expired"
             continue
-        failures = sum(a["outcome"] == "stopped" for a in since_success)
+        view_failures = sum(a["outcome"] == "bottle_view_unverified" for a in since_success)
+        failures = sum(a["outcome"] == "stopped" for a in since_success) + view_failures
         if failures >= maximum:
-            deferred[material] = "failed_pickup_site"
+            deferred[material] = ("bottle_grasp_view_unverified" if view_failures >= maximum
+                                  else "failed_pickup_site")
             continue
         retries[material] = failures
         origin = observation.get("tracks", {}).get(material, {}).get("pickup_origin")
