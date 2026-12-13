@@ -43,3 +43,26 @@ python3 learning/finetune_lift.py "$D" "$DATA/retrained/mobilenet-lift.pt"
 42개 시험의 검수된 집기 44건을 시험 ID로 묶었다. 결합 모델은 시험 하나씩 제외하여 평가했다. 종이는 20/20, 비닐은 13/16이며 비닐 실패 5건 중 3건을 성공으로 오판했다. 병은 성공이 1건이라 재질별 들림 모델을 학습하지 않았다. 종이와 비닐에 한해 48픽셀 이내 성공 위치에서 가우시안 가중 평균으로 보정량을 구한다.
 
 MobileNetV3-Small은 상부 사진 두 장만 사용한다. ImageNet-1K V1에서 마지막 합성곱 블록과 이진 분류층을 갱신했다. 5분할 검증에서 전체 화면 28/44, 손끝 주변 32/44였다. 같은 영역에서 분류층만 학습한 경우와 정답 수가 같았다. 손끝 모델도 유일한 페트병 성공을 놓쳤다. 감독 없는 실행 및 3종 180초 목표는 검증되지 않았다.
+
+## 46건 후속 모델
+
+현장에 models/sorter-46.npz가 있으면 host_cycle.sh에서 우선 사용한다. MODEL 환경 변수로 이전 버전을 선택할 수 있다. bash host_cycle.sh model은 관찰 전용이다. 두 색종이가 가려져 기준점이 부족하면 observation_only 상태와 남은 후보만 기록하고 실행 계획을 만들지 않는다. 이때 명령은 0이 아닌 종료 코드를 반환한다. latest.json의 촬영 시각과 영상 해시를 확인한다.
+
+종이와 비닐의 검수된 성공 한 건씩을 추가한 후 시험 44개, 집기 46건으로 재학습했다. fmk65T는 포함하지 않았다. 원본을 보존하고 새 폴더를 지정한다. $DATA/models/sorter-v2.npz는 기존 예시 은행에 d3PGDl의 비닐 회전 예시 24개를 추가한 버전이다. 배포본의 sorter-46.npz에도 같은 예시 은행이 들어 있다.
+
+```bash
+export PYTHONPATH="$DATA/$RELEASE:$DATA/$RELEASE/school_pdf"
+python3 learning/extend_trials.py "$DATA/night-learn.lwJLeR" "$DATA/rebuild46" "$DATA/rule-sort.d3PGDl" "$DATA/rule-sort.oRvOCc"
+mkdir -p "$DATA/retrained"
+python3 field_model.py "$DATA/retrained/sorter-46.npz" --train "$DATA/rebuild46" --bank "$DATA/models/sorter-46.npz"
+python3 learning/finetune_lift.py "$DATA/rebuild46" "$DATA/retrained/crop-46.pt" --crop
+python3 learning/finger_bias.py "$DATA/rule-sort.rim75p" "$DATA/rule-sort.SgmBgC" "$DATA/retrained/finger-bias.json"
+python3 learning/neck_fit.py "$DATA/retrained/neck46.json" --axis 134.17 151.32 94.3 --seed 138 86 13 32 90 --seed 138 66 46 12 92 --seed 138 80 21 30 91 --seed 139 86 13 32 90 --seed 139 66 46 12 92 --seed 139 80 21 30 91
+python3 learning/neck_visibility.py "$DATA/fit75cam.json" "$DATA/retrained/neck46.json" "$DATA/retrained/visibility.json"
+```
+
+결합 모델 들림 판정은 종이 21/21, 비닐 14/17이다. 병의 실제 들림 1/8은 외부 집기 학습에 부족하다. MobileNet 손끝 모델은 5분할 34/46이며 오탐이 10건이다. 현장 판정은 검토가 필요하다.
+
+왼쪽 병의 개방 접근 시험은 1번 관절 실측 138° 및 132°에서 반대편 손끝이 가려졌다. 8,400개 자세 중 137개가 접촉 후보였고, 단순 투영 검사에서 두 손끝 모두 일부라도 보이는 경우는 0개였다. 이 계산은 지정한 병과 왼쪽 위치에서만 유효하다. neck 모드는 해당 위치의 관찰 전용으로 남겼다. preclose 단계에서 열린 경로의 복귀를 확인한다. 이 모드로 병목을 닫거나 옮기지 않는다.
+
+높은 구간의 정상 이송과 관찰 명령만 최대 20% 단축했다. 관절 재전송, 집게 닫기, 하강, 놓기에는 기존 속도를 유지한다. 별도 종이 시험에서 첫 접촉 추정 시각은 170.3923초, 마지막 결과는 200.24초였다. 3종 180초와 무인 동작은 달성하지 못했다.

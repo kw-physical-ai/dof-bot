@@ -12,7 +12,7 @@ import time
 import cv2
 import numpy as np
 
-from rule_sort import Rig, STOP, Stop, load, plan, valid_scene_pixel, verify_pad
+from rule_sort import COLORS, Rig, STOP, Stop, load, plan, valid_scene_pixel, verify_pad
 from track_scene import image_features, locate, reacquire_vinyl
 
 
@@ -72,7 +72,7 @@ def full_scene_plan(args, first, second, scratch, base, joints, pads):
     from scene_pickups import review, rim_center
 
     with np.load(args.pickup_bank, allow_pickle=False) as bank:
-        hits = review(first, second, bank)
+        hits = review(first, second, bank, excluded=tuple({**base.get("known_pad_pixels", {}), **pads}.values()))
     fresh = {key: base[key] for key in ("workspace_polygon_px", "workspace_radius_mm", "camera_override")
              if key in base}
     fresh.update(objects={}, known_pad_pixels=pads, start_joints=joints,
@@ -141,6 +141,23 @@ def observe(args, first, second, joints, scratch, updates=None, recent=()):
             continue
         if math.dist(*matched) <= 3:
             pads[color] = matched[-1]
+    if len(pads) < 2 and getattr(args, "pickup_bank", None):
+        # Permit camera diagnostics without manufacturing a movable plan.
+        from scene_pickups import review, rim_center
+        with np.load(args.pickup_bank, allow_pickle=False) as bank:
+            tracks = review(first, second, bank, excluded=tuple(base["known_pad_pixels"].values()))
+        matched = {}
+        for name, hit in tracks.items():
+            if hit["status"] != "candidate" or COLORS[name] not in pads:
+                continue
+            if name == "plastic":
+                rims = [rim_center(cv2.cvtColor(im, cv2.COLOR_BGR2GRAY), hit["pixel"]) for im in images]
+                if None in rims or math.dist(*rims) > 3:
+                    continue
+                hit["pixel"] = np.mean(rims, axis=0).tolist()
+            matched[name] = dict(hit, status="observation_only")
+        return dict(status="observation_only", tracks=matched, visible_pads=list(pads),
+                    reason="Fewer than two fixed pad references, no motion plan")
     if len(pads) < 2:
         raise Stop("Fewer than two fixed pad references matched the reviewed scene")
 
@@ -359,18 +376,20 @@ def main():
                     folders.extend(folder for modified, folder in sorted(logs) if modified >= registered_at)
                 recent = []
                 updates = last_pickups(folders, recent)
-                result = observe(args, first, second, joints, scratch, updates, recent[-8:])
+                # Keep fresh paired images for diagnosis even if planning is refused.
+                frame = second
                 if args.pi_host:
-                    result["camera_pair"] = args.pair_metrics
                     for name in ("wrist-first.jpg", "wrist-second.jpg", "first.jpg"):
                         data = (scratch / name).read_bytes()
-                        result["camera_pair"][name] = hashlib.sha256(data).hexdigest()
+                        args.pair_metrics[name] = hashlib.sha256(data).hexdigest()
                         tmp = args.out / (name+".tmp")
                         tmp.write_bytes(data)
                         tmp.replace(args.out / name)
-                frame = second
+                result = observe(args, first, second, joints, scratch, updates, recent[-8:])
             except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:
                 result = {"status": "scene_unavailable", "reason": str(error)}
+            if args.pi_host and frame is not None:
+                result["camera_pair"] = args.pair_metrics
             publish(result, frame, args.out)
         summary = {"status": result["status"], "skipped": result.get("plan", {}).get("skipped", {}),
                    "reason": result.get("reason")}

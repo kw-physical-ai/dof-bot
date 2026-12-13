@@ -303,7 +303,17 @@ class FrameStream:
         return image.copy()
 
 
+def transit_duration(ms, tag, gap):
+    """Shorten ordinary elevated transit steps only. Preserve slow retries."""
+    transit = tag in ("observation_yaw", "observation_raise") or tag.endswith(
+        ("_raise_for_transfer", "_turn_above_board", "_return_body", "_return_yaw"))
+    if transit and 250 <= ms < 400 and gap >= 60:
+        return max(220, round(.8 * ms))
+    return ms
+
+
 class RuleRunner(Runner):
+    transit_tag = ""
     def log(self, event, **data):
         if event == "grip":
             data["resisted_on_first_contact"] = data["resisted"]
@@ -415,6 +425,7 @@ class RuleRunner(Runner):
         self.goto([start, *q[1:]], min_gap=88, chunk=4, tag="observation_yaw")
         for shoulder in (144, 139, 134):
             self.goto([start, shoulder, *q[2:]], min_gap=88, chunk=4, tag="observation_raise")
+        last_shoulder_request = None
         for attempt in range(3):
             time.sleep(.6)
             _, first = self.frame("wrist_sample")
@@ -425,6 +436,8 @@ class RuleRunner(Runner):
             measured = self.rig.read()
             decision = self.visual_gate("wrist_center", second, material="plastic", measured=measured,
                                         wrist_pair=[first, second], pickup_px=pixel)
+            if decision["action"] == "stop":
+                raise Stop("Wrist observation declined")
             center = decision.get("center")
             if not valid_scene_pixel(center) or decision.get("frame_id") != second:
                 raise Stop("Missing or stale wrist measurement")
@@ -449,6 +462,10 @@ class RuleRunner(Runner):
                 raise Stop("Correction below measurable servo resolution")
             # Increasing yaw fell short by one degree during the field calibration.
             goal = [measured[0]+int(step[0])+int(step[0]>0), measured[1]+int(step[1]), *measured[2:]]
+            # Only compensate a repeated shortfall, within the same measured region.
+            if last_shoulder_request == goal[1] and goal[1] == measured[1] - 1:
+                goal[1] -= 1
+            last_shoulder_request = goal[1]
             if not (119 <= goal[0] <= 132 and 130 <= goal[1] <= 140):
                 raise Stop("Correction would leave the surveyed wrist region")
             self.goto(goal, min_gap=88, chunk=2, tag="wrist_adjust")
@@ -552,7 +569,12 @@ class RuleRunner(Runner):
         if self.visual_shift is not None and kwargs.get("tag") == f"{self.active_grasp}_lift":
             xyz = np.array(self.arm.measure(goal)["gripping_point_mm"])
             goal = self.ik(xyz + self.visual_shift, self.rig.read(), goal[5])
-        return super().goto(goal, *args, **kwargs)
+        previous = self.transit_tag
+        self.transit_tag = kwargs.get("tag", "")
+        try:
+            return super().goto(goal, *args, **kwargs)
+        finally:
+            self.transit_tag = previous
 
     def grasp(self, name, pixel, pickup_xy=None):
         self.active_grasp = name
@@ -595,7 +617,10 @@ class RuleRunner(Runner):
         if any(stream.error is not None or time.monotonic() - stream.last_frame_at > .8
                for stream in (self.stream, self.wrist)):
             raise Stop("Overhead or wrist stream is stale; refusing motor command")
-        self.log("command", target=target, duration_ms=ms)
+        original_ms = ms
+        if self.transit_tag:
+            ms = transit_duration(ms, self.transit_tag, self.finger_gap(target))
+        self.log("command", target=target, duration_ms=ms, nominal_ms=original_ms)
         measured = super().write(target, ms)
         self.log("feedback", measured=measured)
         if self.open_trace is not None:
@@ -1041,6 +1066,57 @@ def confirm_carry(runner, material, tag, lift):
         raise Stop(f"{material}: the paired images did not confirm retention after the raise")
 
 
+def surveyed_neck_trial(runner, pickup):
+    """Left-edge calibration only. Use measured end pose for the guarded pinch."""
+    rig, over, out = runner.rig, runner.stream, runner.out
+    route = [[133,102,17,31,93,30],[133,100,16,31,93,30],[133,98,15,31,93,30],
+             [133,96,14,31,93,30],[133,94,13,31,93,30],[133,92,12,30,93,30],
+             [133,90,11,30,93,30]]
+    if math.dist(pickup, [74,376]) > 2:
+        raise Stop("Rim outside surveyed neck trial")
+    runner.goto([route[0][0],*HOME[1:]],min_gap=72,chunk=3,tag='neck_view_yaw')
+    runner.goto([route[0][0],*route[0][1:]],min_gap=72,chunk=3,tag='neck_view_hover')
+    _,frame=runner.frame('plastic_neck_hover')
+    verdict=runner.visual_gate('descent',frame,material='plastic',
+                               proposed=route[-1],measured=rig.read())
+    if verdict['action']!='proceed':
+        raise Stop('Open approach was not cleared')
+    baseline_gray=cv2.cvtColor(cv2.imread(str(out/verdict['reviewed_frame'])),cv2.COLOR_BGR2GRAY)
+    baseline_gray=cv2.GaussianBlur(baseline_gray,(5,5),0)
+    # Use the far body edge, which remains visible after the jaws obscure the rim.
+    body_windows=((151,364,15,20),(154,382,11,15))
+    def bottle_body_shift(photo):
+        gray=cv2.GaussianBlur(cv2.cvtColor(photo,cv2.COLOR_BGR2GRAY),(5,5),0)
+        offsets=[]
+        for x,y,w,h in body_windows:
+            patch=baseline_gray[y-h:y+h+1,x-w:x+w+1]
+            search=gray[y-h-14:y+h+15,x-w-14:x+w+15]
+            _, score, _, (u,v)=cv2.minMaxLoc(cv2.matchTemplate(search,patch,cv2.TM_CCOEFF_NORMED))
+            if score>=.88 and 0<u<28 and 0<v<28:
+                offsets.append(np.array([u-14,v-14]))
+        if len(offsets)==2 and np.linalg.norm(offsets[0]-offsets[1])<=2:
+            return ((offsets[0]+offsets[1])/2).tolist()
+        return None
+
+    for pose in route[1:]:
+        runner.goto([pose[0],*pose[1:]],min_gap=45,chunk=2,tag='neck_view_lower')
+        time.sleep(.25)
+        current,fresh=runner.frame('bottle_descent_guard')
+        samples=[bottle_body_shift(current)]+[bottle_body_shift(over.fresh()[0]) for _ in range(4)]
+        valid=[x for x in samples if x is not None]
+        shift=max(valid,key=np.linalg.norm) if len(valid)>=3 else None
+        runner.log('bottle_descent_guard',frame=fresh,shift_px=shift,measured=rig.read())
+        if shift is None or np.linalg.norm(shift)>=3:
+            runner.visual_gate('preclose',fresh,material='plastic',measured=rig.read(),
+                               approach_body_shift_px=shift,retreat_requested=True)
+            raise Stop('Bottle position uncertain during open approach')
+    image,frame=runner.frame('plastic_neck_open')
+    verdict=runner.visual_gate('preclose',frame,material='plastic',measured=rig.read(),
+                               stage='observation_only',retreat_requested=True,target_center_pose=route[-1],shift_px=bottle_body_shift(image))
+    # The screened left-edge poses hide one tip. Do not close from this trial.
+    raise Stop("Left-edge neck observation complete. Exterior contact unverified.")
+
+
 def execute(args, runner, reference, selected, spec):
     if spec.get("resume_vinyl_release") is True:
         return resume_vinyl_release(runner, spec, reference)
@@ -1075,7 +1151,13 @@ def execute(args, runner, reference, selected, spec):
                 raise Stop("Bottle changed after wrist alignment")
             pad = verify_pad(reference, before, pad_key, spec["pads"][pad_key])
         runner.log("acquire", material=name, pixel=pixel, pad=pad, frame=frame)
-        elevated, grip, lift, held = runner.grasp(name, pixel, spec.get("reviewed_pickup_xy", {}).get(name))
+        if name == "plastic" and spec.get("neck_fit_trial") is True:
+            if selected != ["plastic"] or not spec.get("review_wrist_center") or "host_capture" not in spec:
+                raise Stop("Measured neck approach requires an isolated wrist-checked trial")
+            surveyed_neck_trial(runner, pixel)
+            raise Stop("Observation cannot start a transfer")
+        else:
+            elevated, grip, lift, held = runner.grasp(name, pixel, spec.get("reviewed_pickup_xy", {}).get(name))
         context = {}
         if name == "paper":
             evidence = paper_lift_evidence(before, cv2.imread(str(runner.out / lift)),

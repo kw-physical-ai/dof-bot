@@ -8,7 +8,7 @@ import shutil
 import time
 
 
-def stage(source, dest, material=None, wrist_only=False):
+def stage(source, dest, material=None, wrist_only=False, neck_fit=False):
     result = json.loads((source / "latest.json").read_text())
     if result["status"] != "requires_visual_review" or not 0 <= time.time()-result["observed_unix_s"] <= 90:
         raise ValueError("A fresh, reviewable observation is required")
@@ -37,6 +37,12 @@ def stage(source, dest, material=None, wrist_only=False):
         if material != "plastic":
             raise ValueError("Wrist-only staging requires --material plastic")
         plan.update(review_wrist_center=True, wrist_only=True)
+    if neck_fit:
+        if (wrist_only or material != "plastic" or not plan.get("review_wrist_center")
+                or math.dist(plan["objects"]["plastic"], [74, 376]) > 2
+                or math.dist(plan["reviewed_pickup_xy"]["plastic"], [134.17,151.32]) > 2):
+            raise ValueError("Bottle is outside this trial calibration")
+        plan["neck_fit_trial"] = True
     frames = {}
     for name in ("first.jpg", "wrist-first.jpg", "wrist-second.jpg", "latest.jpg"):
         data = (source / name).read_bytes()
@@ -59,5 +65,6 @@ if __name__ == "__main__":
     parser.add_argument("dest", type=Path)
     parser.add_argument("--material", choices=("plastic", "paper", "vinyl"))
     parser.add_argument("--wrist-only", action="store_true")
+    parser.add_argument("--neck-fit", action="store_true")
     args = parser.parse_args()
-    stage(args.source, args.dest, args.material, args.wrist_only)
+    stage(args.source, args.dest, args.material, args.wrist_only, args.neck_fit)

@@ -48,7 +48,7 @@ def train(folders):
     return {name: np.stack(templates) for name, templates in bank.items()}
 
 
-def locate(scene, bank):
+def locate(scene, bank, excluded=()):
     texture, gray = cv2.split(scene)
     result = {}
     for name, radius in RADII.items():
@@ -69,6 +69,8 @@ def locate(scene, bank):
             density = cv2.blur(np.minimum(edges, 16), (33, 33))[r:-r, r:-r]
             scores = density / 12 + .15 * scores
         scores[~valid[r:-r, r:-r]] = -1
+        for px, py in excluded:
+            cv2.circle(scores, (round(px / 2)-r, round(py / 2)-r), 25 + (16 if name == "paper" else 0), -1., -1)
         _, peak, _, (u, v) = cv2.minMaxLoc(scores)
         cv2.circle(scores, (u, v), radius // 2, -1, -1)
         result[name] = dict(pixel=[2*u+radius, 2*v+radius], score=round(peak, 3),
@@ -106,17 +108,21 @@ def rim_center(gray, pixel):
     return [x + shift[0], y + shift[1]]
 
 
-def review(first, second, bank):
+def review(first, second, bank, excluded=()):
     if first.read_bytes() == second.read_bytes():
         raise ValueError("Need two distinct overhead captures")
-    pair = [locate(features(path), bank) for path in (first, second)]
+    pair = [locate(features(path), bank, excluded) for path in (first, second)]
     result = pair[-1]
+    # A low-confidence match on the same object is not a second pickup.
+    def credible(name):
+        threshold = .76 if name == "vinyl" else .5
+        return all(f[name]["score"] >= threshold and f[name]["margin"] >= .1 for f in pair)
+
     for name, item in result.items():
         stable = np.linalg.norm(np.subtract(item["pixel"], pair[0][name]["pixel"])) <= 5
         distinct = all(np.linalg.norm(np.subtract(item["pixel"], other["pixel"])) > 54
-                       for key, other in result.items() if key != name)
-        threshold = .76 if name == "vinyl" else .5
-        confident = all(frame[name]["score"] >= threshold and frame[name]["margin"] >= .1 for frame in pair)
+                       for frame in pair for key, other in frame.items() if key != name and credible(key))
+        confident = credible(name)
         item["status"] = "candidate" if stable and distinct and confident else "unconfirmed"
     return result
 
