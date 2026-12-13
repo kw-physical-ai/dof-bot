@@ -17,6 +17,7 @@ from archive_trials import RETIRE
 from host_capture import remote_pair
 from scene_pickups import rim_center
 from stage_host_plan import stage
+from wrist_center import observation_step
 
 
 class HostTests(unittest.TestCase):
@@ -47,6 +48,20 @@ class HostTests(unittest.TestCase):
                 dict(status="requires_visual_review", observed_unix_s=time.time()-100)))
             with self.assertRaises(ValueError):
                 stage(source, source/"rejected")
+
+    def test_wrist_tracking(self):
+        def lip(x, y):
+            image = np.full((480, 640), 152, np.uint8)
+            cv2.ellipse(image, (x, y), (63, 47), 0, 0, 360, 205, 7)
+            return image
+        center = lip(320, 240)
+        pair = [center, lip(321, 239)]
+        self.assertEqual(observation_step(pair)["status"], "centered")
+        self.assertNotEqual(observation_step([center, center])["status"], "centered")
+        self.assertEqual(observation_step([center, lip(286, 238)])["status"], "unstable_rim")
+        left = observation_step([lip(280, 240), lip(281, 239)])
+        self.assertEqual(left["status"], "off_center")
+        self.assertGreater(left["observation_delta_deg"][0], 0)
 
     def test_archive(self):
         import hashlib

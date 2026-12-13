@@ -2,12 +2,13 @@
 import argparse
 import hashlib
 import json
+import math
 from pathlib import Path
 import shutil
 import time
 
 
-def stage(source, dest, material=None):
+def stage(source, dest, material=None, wrist_only=False):
     result = json.loads((source / "latest.json").read_text())
     if result["status"] != "requires_visual_review" or not 0 <= time.time()-result["observed_unix_s"] <= 90:
         raise ValueError("A fresh, reviewable observation is required")
@@ -24,6 +25,18 @@ def stage(source, dest, material=None):
         plan["routes"] = [{"order": [material]}]
     elif set(routes[0]["order"]) != {"plastic", "paper", "vinyl"}:
         raise ValueError("Incomplete batch. Review one available material explicitly.")
+    if "plastic" in plan["routes"][0]["order"]:
+        x, y = plan["reviewed_pickup_xy"]["plastic"]
+        yaw = 90 + math.degrees(math.atan2(y, x))
+        supported = 119 <= round(yaw-13) <= 132 and 195 <= math.hypot(x, y) <= 210
+        if wrist_only and not supported:
+            raise ValueError("Bottle outside calibrated wrist observation region")
+        if supported:
+            plan["review_wrist_center"] = True
+    if wrist_only:
+        if material != "plastic":
+            raise ValueError("Wrist-only staging requires --material plastic")
+        plan.update(review_wrist_center=True, wrist_only=True)
     frames = {}
     for name in ("first.jpg", "wrist-first.jpg", "wrist-second.jpg", "latest.jpg"):
         data = (source / name).read_bytes()
@@ -45,5 +58,6 @@ if __name__ == "__main__":
     parser.add_argument("source", type=Path)
     parser.add_argument("dest", type=Path)
     parser.add_argument("--material", choices=("plastic", "paper", "vinyl"))
+    parser.add_argument("--wrist-only", action="store_true")
     args = parser.parse_args()
-    stage(args.source, args.dest, args.material)
+    stage(args.source, args.dest, args.material, args.wrist_only)

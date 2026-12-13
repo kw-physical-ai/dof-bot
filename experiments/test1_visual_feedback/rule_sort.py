@@ -27,7 +27,7 @@ from test1_scene import destinations
 
 GRIP = {"paper": 117, "vinyl": 160, "plastic": 124}
 BOTTLE_EXTERIOR_WRIST = 65
-MOTION_REVIEWS = {"prestart", "descent", "preclose", "wide_close", "lift", "carry", "before_release"}
+MOTION_REVIEWS = {"wrist_center", "prestart", "descent", "preclose", "wide_close", "lift", "carry", "before_release"}
 SETTLED_MOTION_REVIEWS = {"descent", "preclose", "carry"}
 
 
@@ -367,7 +367,7 @@ class RuleRunner(Runner):
                 reason = "visual review timed out" if stopped else "no visual decision before timeout"
                 raise Stop(f"{phase}: {reason}")
 
-            open_return = (phase in {"descent", "preclose"} and action == "stop"
+            open_return = (phase in {"descent", "preclose", "wrist_center"} and action == "stop"
                            and decision.get("clear_for_open_return") is True)
             if return_only and action != "stop":
                 raise Stop(f"{phase}: the refreshed review can only authorize an open-grip return")
@@ -388,6 +388,8 @@ class RuleRunner(Runner):
                 if any(result["changed"] for result in changes.values()):
                     if attempt == 2:
                         raise Stop(f"{phase}: the scene changed after visual review")
+                    if phase == "wrist_center":
+                        raise Stop("Wrist scene changed during alignment review")
                     frame = current_frame
                     context.pop("paper_lift_evidence", None)
                     if open_return:
@@ -400,6 +402,56 @@ class RuleRunner(Runner):
             if open_return:
                 self.return_open_grip()
             return {**decision, "reviewed_frame": frame}
+
+    def wrist_observation(self, pixel, xy, reference):
+        """Supervised observation only. Do not equate the optical axis with the jaw axis."""
+        q = self.rig.read()
+        if max(abs(a-b) for a, b in zip(q, HOME)) > 3 or q[5] > 32:
+            raise Stop("Wrist observation requires the open home pose")
+        angle = 90 + math.degrees(math.atan2(xy[1], xy[0]))
+        start = round(angle - 13)
+        if not 119 <= start <= 132 or not 195 <= math.hypot(*xy) <= 210:
+            raise Stop("Outside the measured wrist observation region")
+        self.goto([start, *q[1:]], min_gap=88, chunk=4, tag="observation_yaw")
+        for shoulder in (144, 139, 134):
+            self.goto([start, shoulder, *q[2:]], min_gap=88, chunk=4, tag="observation_raise")
+        for attempt in range(3):
+            time.sleep(.6)
+            _, first = self.frame("wrist_sample")
+            time.sleep(.25)
+            current, second = self.frame("wrist_check")
+            if not same_patch(reference, current, pixel):
+                raise Stop("Bottle changed during observation")
+            measured = self.rig.read()
+            decision = self.visual_gate("wrist_center", second, material="plastic", measured=measured,
+                                        wrist_pair=[first, second], pickup_px=pixel)
+            center = decision.get("center")
+            if not valid_scene_pixel(center) or decision.get("frame_id") != second:
+                raise Stop("Missing or stale wrist measurement")
+            error = np.subtract([319.5, 239.5], center)
+            if decision["action"] == "proceed" and abs(error[0]) <= 10 and abs(error[1]) <= 12:
+                # One elevated calibration point. Reject disagreements rather than
+                # extrapolating a jaw pose from a camera-only measurement.
+                observed_yaw = measured[0] + (error[0]-.9*error[1]/14)/21 + 12.2
+                self.log("wrist_centered", frame=second, center=center, measured=measured,
+                         wrist_yaw_deg=observed_yaw, overhead_yaw_deg=angle, observed_offset_deg=angle-measured[0])
+                self.return_open_grip()
+                self.open_trace = [self.rig.read()]
+                if abs(observed_yaw-angle) > 1.5 or abs(measured[1]-135) > 2:
+                    raise Stop("Wrist and overhead estimates disagree or view left calibration")
+                return
+            if decision["action"] != "adjust" or attempt == 2:
+                raise Stop("Wrist observation not centered")
+            shoulder = error[1]/14
+            yaw = (error[0]-.9*shoulder)/21
+            step = np.rint(np.clip([yaw, shoulder], -3, 3)).astype(int)
+            if not np.any(step):
+                raise Stop("Correction below measurable servo resolution")
+            # Increasing yaw fell short by one degree during the field calibration.
+            goal = [measured[0]+int(step[0])+int(step[0]>0), measured[1]+int(step[1]), *measured[2:]]
+            if not (119 <= goal[0] <= 132 and 130 <= goal[1] <= 140):
+                raise Stop("Correction would leave the surveyed wrist region")
+            self.goto(goal, min_gap=88, chunk=2, tag="wrist_adjust")
 
     def return_open_grip(self):
         if STOP.exists() or self.jaw_authorized:
@@ -1013,6 +1065,15 @@ def execute(args, runner, reference, selected, spec):
                else verify_pad(reference, before, pad_key, spec["pads"][pad_key]))
         if not same_patch(reference, before, pixel):
             raise Stop(f"{name}: the pickup scene or destination moved")
+        if name == "plastic" and spec.get("review_wrist_center") is True:
+            runner.wrist_observation(pixel, spec["reviewed_pickup_xy"][name], reference)
+            if spec.get("wrist_only") is True:
+                runner.log("result", count=0, placed=[], wrist_only=True)
+                return
+            before, frame = runner.frame("plastic_recheck")
+            if not same_patch(reference, before, pixel):
+                raise Stop("Bottle changed after wrist alignment")
+            pad = verify_pad(reference, before, pad_key, spec["pads"][pad_key])
         runner.log("acquire", material=name, pixel=pixel, pad=pad, frame=frame)
         elevated, grip, lift, held = runner.grasp(name, pixel, spec.get("reviewed_pickup_xy", {}).get(name))
         context = {}
@@ -1123,6 +1184,10 @@ def run(args):
             raise Stop("The queued scene observation has expired")
         if hashlib.sha256(args.before.read_bytes()).hexdigest() != spec["queue_photo_sha256"]:
             raise Stop("The queued scene image does not match the prepared plan")
+    if spec.get("wrist_only") is True and (
+            "host_capture" not in spec or spec.get("review_wrist_center") is not True
+            or spec["routes"][0]["order"] != ["plastic"] or "resume_vinyl_release" in spec):
+        raise Stop("Wrist-only observations require a dedicated host bottle plan")
     if "host_capture" in spec:
         capture = spec["host_capture"]
         if not 0 <= time.time() - capture["pi_time"] <= 120:

@@ -21,8 +21,12 @@ def main():
     parser.add_argument("--pitch", type=float, help="Target gripper pitch in degrees for a camera-view trial")
     parser.add_argument("--open-jaw", type=int, choices=range(30, 41), default=40,
                         help="Jaw angle during the modeled open approach (30–40 degrees)")
+    parser.add_argument("--tip-offset", type=float, default=0.,
+                        help="Raise the fingertip link centers while checking the original neck band (mm)")
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
+    if not math.isfinite(args.tip_offset) or not 0 <= args.tip_offset <= 25:
+        parser.error("Tip offset must be in [0, 25] mm")
     if args.neck_radius is not None and (not math.isfinite(args.neck_radius) or args.neck_radius <= 0):
         parser.error("--neck-radius requires a finite positive value")
     if args.pitch is not None and (not math.isfinite(args.pitch) or not 90 <= args.pitch <= 180):
@@ -46,6 +50,7 @@ def main():
     for _ in range(3):
         axis = camera_point(args.rim, runner.canvas(axis[:2]) + args.rim_height, camera)
     neck = np.r_[axis[:2], axis[2] - args.neck_depth]
+    target = neck + [0, 0, args.tip_offset]
     joint_low = [25, 5, 0, 0, 20]
     joint_high = [160, 130, 100, 130, 165]
 
@@ -111,8 +116,12 @@ def main():
     def neck_contacts(open_pose):
         # A centered pair of fingertip links can still touch one side much earlier.
         contacts = {}
+        shoulder_gap = float("inf")
         for jaw in range(open_pose[5], 176):
             mesh = finger_points(runner.arm, [*open_pose[:5], jaw])
+            below = mesh[mesh[:, 2] <= axis[2] - 15]
+            if len(below):
+                shoulder_gap = min(shoulder_gap, float(np.min(np.linalg.norm(below[:, :2]-axis[:2], axis=1))) - 26.)
             for name in ("Rlink2_Link", "Llink2_Link"):
                 if name in contacts:
                     continue
@@ -128,7 +137,8 @@ def main():
             if len(contacts) == 2:
                 right_jaw, right_side = contacts["Rlink2_Link"]
                 left_jaw, left_side = contacts["Llink2_Link"]
-                return {"right_jaw_deg": right_jaw, "left_jaw_deg": left_jaw,
+                return {"shoulder_gap_mm": round(shoulder_gap, 2) if math.isfinite(shoulder_gap) else None,
+                        "right_jaw_deg": right_jaw, "left_jaw_deg": left_jaw,
                         "separation_deg": round(math.degrees(math.acos(float(np.clip(
                             right_side @ left_side, -1, 1)))), 1)}
         return None
@@ -141,10 +151,10 @@ def main():
         for angle in (28, 42, 60, 80, 100, 122, 145):
             for shoulder, elbow, wrist in ((65, 23, 42), (85, 12, 30), (42, 52, 40)):
                 try:
-                    pose, err = fit(neck, [yaw,shoulder,elbow,wrist,angle], jaw, pitch=args.pitch)
+                    pose, err = fit(target, [yaw,shoulder,elbow,wrist,angle], jaw, pitch=args.pitch)
                     route = [pose]
                     for elevation in (8,16,24,32,40,48,56,64):
-                        q, _ = fit(neck + [0,0,elevation], route[-1], jaw)
+                        q, _ = fit(target + [0,0,elevation], route[-1], jaw)
                         if max(abs(a-b) for a,b in zip(q,route[-1])) > 12:
                             raise ValueError("Descent is discontinuous")
                         route.append(q)
@@ -159,10 +169,13 @@ def main():
                         continue
                     bottle_clearance = descent_envelope(route)
                     unfiltered.append(bottle_clearance)
+                    if not math.isfinite(bottle_clearance):
+                        # No link entered the height band. Avoid nonstandard Infinity in JSON.
+                        bottle_clearance = min(runner.finger_gap(q) - args.rim_height - 3 for q in route)
                     if bottle_clearance < 3:
                         continue
                     tips = fingertips(pose, jaw)
-                    candidate = {"target_mm": neck.round(1).tolist(), "model_jaw_deg":jaw,
+                    candidate = {"target_mm": target.round(1).tolist(), "model_jaw_deg":jaw,
                                  "center_error_mm": round(err,2), "tip_height_difference_mm": round(float(abs(tips[0,2]-tips[1,2])),2),
                                  "transit_clearance_mm":round(transit,1), "descent_clearance_mm":round(descent,1),"bottle_clearance_mm":round(bottle_clearance,1),
                                  "route":route}
