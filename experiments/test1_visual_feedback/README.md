@@ -1,5 +1,7 @@
 # DOFBOT Test1 visual feedback
 
+[세 물체 분리 실행과 정지 방법](SORT3_KO.md) · `./Sort3.command check` · `./Sort3.command run`
+
 [Mac에서 인식·학습하고 Pi에서 두 카메라와 로봇팔을 제어하는 실행 절차](HOST_PI_KO.md)
 
 This experiment adds supervised camera checks to the Test1 Raspberry Pi sorting runner. It uses the Test1 field bundle for camera calibration, board geometry, servo access and the motion launcher.

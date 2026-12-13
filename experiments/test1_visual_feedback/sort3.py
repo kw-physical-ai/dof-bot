@@ -1,0 +1,345 @@
+"""Mac console for a single, supervised three-material Test1 run."""
+import argparse
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import subprocess as sp
+import select
+import sys
+import time
+
+import cv2
+import numpy as np
+
+ROOT = Path(__file__).resolve().parent
+TITLE = "DOFBOT | Overhead + wrist | Q stops"
+PROMPTS = {
+    "prestart": "All 3 targets correct, workspace clear, ready to stop?",
+    "descent": "Clear to descend? Check both fingers and nearby objects.",
+    "wrist_center": "Click rim center on RIGHT. Y confirms measurement.",
+    "preclose": "Object between fingers? PET: BOTH tips outside neck. For A: click grip then target.",
+    "wide_close": "Rim stable and both fingers still aligned?",
+    "lift": "Object visibly lifted with fingers? Check both cameras.",
+    "carry": "Object retained through motion?",
+    "before_release": "Object still held above correct pad and safe to release?",
+    "placement": "J/L +/-1, U/O +/-10. Click FIRST contact on LEFT. Y confirms.",
+}
+
+
+def decision(event, key, clicks, index):
+    phase = event["phase"]
+    if key == ord("r") and phase in ("preclose","descent","wrist_center"):
+        return dict(action="stop", clear_for_open_return=True,
+                    reason="Operator checked open empty gripper and clear return path")
+    if key in (27, ord('q')):
+        return dict(action="stop", reason="Operator stopped at " + phase)
+    if event.get('return_only') or phase not in PROMPTS:
+        return None
+    if key == ord("a") and phase == "preclose" and len(clicks) == 2:
+        return dict(action="adjust", fingers=clicks[0], pickup=clicks[1],
+                    reason="Operator marked jaw midpoint and target")
+    if key != ord('y'):
+        return None
+    result = dict(action="proceed", reason="Operator confirmed: " + PROMPTS[phase])
+    if phase == "prestart":
+        result.update(work_area_clear=True)
+    elif phase == "preclose" and event["material"] == "plastic":
+        result.update(exterior_sides_confirmed=True)
+    elif phase == "carry":
+        result.update(retained_after_motion=True)
+    elif phase in ("placement", "wrist_center"):
+        if len(clicks) != 1:
+            return None
+        if phase == "placement":
+            lo, hi = event["contact_window"]
+            if index is None or not lo <= index <= hi:
+                return None
+            result.update(first_contact_frame=index, contact_pixel=clicks[0])
+        else:
+            x, y = clicks[0]
+            result.update(center=[x,y], frame_id=event["frame"])
+            if abs(x-319.5)>10 or abs(y-239.5)>12:
+                result["action"] = "adjust"
+    return result
+
+
+def jpeg(data):
+    im = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+    if im is None or im.shape != (480,640,3):
+        raise ValueError("Invalid camera frame")
+    return im
+
+
+def contact_frames(index, video, bounds):
+    lo, hi = bounds
+    if not 0 < lo <= hi or hi-lo > 1500:
+        raise ValueError("Invalid contact window")
+    with index.open() as rows, video.open("rb") as stream:
+        for line in rows:
+            row = json.loads(line)
+            n = row["frame"]
+            if lo <= n <= hi:
+                stream.seek(row["offset"])
+                yield n, stream.read(row["bytes"])
+            if n >= hi:
+                break
+
+
+def review(event, folder, plan, release, score):
+    phase, name = event["phase"], event["frame"]
+    left = jpeg((folder/name).read_bytes())
+    right = jpeg((folder/'wrist'/name).read_bytes())
+    frames, index = {}, None
+    if phase == "placement":
+        bounds = event['contact_window']
+        frames = dict(contact_frames(folder/'frames.jsonl', folder/'frames.mjpeg', bounds))
+        if len(frames) != bounds[1]-bounds[0]+1:
+            raise ValueError("Incomplete video")
+        index = min(frames, key=lambda n: abs(n-release))
+    clicks = []
+    def click(kind,x,y,flags,data):
+        if kind != cv2.EVENT_LBUTTONDOWN or not 0 <= y < 480:
+            return
+        if (x >= 640) != (phase == 'wrist_center'):
+            return
+        if len(clicks) >= (2 if phase == 'preclose' else 1):
+            clicks.clear()
+        clicks.append([x % 640,y])
+
+    cv2.namedWindow(TITLE, cv2.WINDOW_AUTOSIZE)
+    cv2.setMouseCallback(TITLE,click)
+    try:
+        deadline = time.monotonic()+50
+        while time.monotonic() < deadline:
+            image = np.hstack((jpeg(frames[index]) if frames else left, right))
+            if phase == 'prestart':
+                for label, point in plan['objects'].items():
+                    x,y = map(round,point)
+                    cv2.drawMarker(image,(x,y),(0,150,255))
+                    cv2.putText(image,label,(x,y-14),0,.6,(0,0,180),2)
+            for x,y in clicks:
+                cv2.drawMarker(image,(x+(640 if phase=='wrist_center' else 0),y),(0,200,255))
+            action = PROMPTS.get(phase,"Unsupported: Q to stop")
+            if event.get("return_only"):
+                action = "Return only. Q to stop."
+            extra = f"Contact frame {index} | Right: AFTER" if frames else score
+            footer = np.zeros((104,1280,3),np.uint8)
+            for row,s in enumerate([f"{event['t']:.1f}s   {event['material']}   {phase}   {extra}",
+                                    action, "Y confirm     Q stop     A adjust at preclose     R empty, clear approach return"]):
+                cv2.putText(footer,s,(14,26+32*row),0,.66,(230,240,250),1,cv2.LINE_AA)
+            cv2.imshow(TITLE,np.vstack((image,footer)))
+            key = cv2.waitKey(40)
+            if cv2.getWindowProperty(TITLE,cv2.WND_PROP_VISIBLE)<1:
+                key = 27
+            if frames and key in (106,108,117,111):
+                index = min(max(index+dict(j=-1,l=1,u=-10,o=10)[chr(key)],min(frames)),max(frames))
+                clicks.clear()
+            answer = decision(event,key,clicks,index)
+            if answer:
+                return answer
+        raise TimeoutError("Review expired")
+    finally:
+        cv2.destroyAllWindows()
+        cv2.waitKey(1)
+
+
+def remote(cmd, data=None, timeout=12):
+    return sp.check_output(["ssh","-oBatchMode=yes","-oStrictHostKeyChecking=yes",
+                            "-oConnectTimeout=5","-oHostKeyAlias="+os.environ["KEY_ALIAS"],
+                            "--",os.environ["PI"],cmd], input=data,timeout=timeout)
+
+
+def download(path, folder, name):
+    if not re.fullmatch(r"(?:wrist/)?[a-zA-Z0-9_]+\.jpg",name):
+        raise ValueError("Unexpected photo")
+    data = remote(f"cd {path} && cat {name}")
+    jpeg(data)
+    (folder/name).write_bytes(data)
+
+
+# Import torch once on the Mac, before motion. The worker has no Pi interface.
+WORKER = """
+import sys, json, torch
+from pathlib import Path
+from fusion49 import evaluate
+torch.set_num_threads(4)
+model = Path("models/fusion49.pt")
+torch.load(model, map_location="cpu", weights_only=True)
+print("ready", flush=True)
+for line in sys.stdin:
+    folder, attempt = json.loads(line)
+    print(json.dumps(evaluate(model,Path(folder),attempt)), flush=True)
+"""
+
+
+def worker(bundle):
+    env = dict(os.environ)
+    env.pop("PYTHONPATH", None)
+    return sp.Popen([bundle/".venv/bin/python", "-u", "-c", WORKER], cwd=bundle,
+                    env=env, stdin=sp.PIPE, stdout=sp.PIPE, text=True)
+
+
+def response(process):
+    if not select.select([process.stdout], [], [], 15)[0]:
+        process.kill()
+        raise TimeoutError("Model did not respond")
+    return process.stdout.readline().strip()
+
+
+def score_lift(process, folder, events):
+    attempt = sum(i["event"]=="grip" for i in events)
+    print(json.dumps([str(folder.resolve()), attempt]), file=process.stdin, flush=True)
+    result = json.loads(response(process))
+    if result["material"] != events[-1]["material"]:
+        raise ValueError("Unexpected model material")
+    if not result["wrist_used"]:
+        raise ValueError("Missing wrist data")
+    with (folder/"predictions.jsonl").open("a") as out:
+        print(json.dumps(dict(result,frame=events[-1]["frame"])),file=out)
+    return f"Model {result['score']:+.2f} | {result['verdict']} | verify visually"
+
+
+def supervise(stream, stage, process):
+    plan = json.loads((stage/"plan.json").read_text())
+    folder = stage/"results"
+    (folder/"wrist").mkdir(parents=True)
+    events, path, release, success = [], None, None, False
+    for line in stream:
+        if line.startswith("Pi trial: "):
+            trial = line.strip().split()[-1]
+            if path or not re.fullmatch(r"/home/pi/test1-work-runtime/rule-sort\.[a-zA-Z0-9]+",trial):
+                raise ValueError("Unexpected Pi trial")
+            path = trial+"/results"
+            (stage/"trial.txt").write_text(trial)
+            continue
+        if not line.startswith("{"):
+            print(line.strip())
+            continue
+        e = json.loads(line)
+        events.append(e)
+        with (folder/"log.jsonl").open("a") as out:
+            print(line.strip(),file=out)
+        kind = e["event"]
+        if kind in ("stopped","result","transfer_complete","acquire","release_start"):
+            print(line.strip(),flush=True)
+        if kind == "result":
+            success = e.get("count")==3
+        if kind == "acquire":
+            release = None
+        if kind == "release_start":
+            release = e["camera_frame"]
+        if kind not in ("visual_review","grip"):
+            continue
+        if not path:
+            raise ValueError("Missing Pi trial")
+        name = e["frame"]
+        for prefix in ("","wrist/"):
+            download(path,folder,prefix+name)
+        if kind == "grip":
+            continue
+        score = ""
+        if e["phase"] == "lift":
+            score = score_lift(process,folder,events)
+        if e["phase"] == "placement":
+            # Copy only the indexed contact window over the LAN.
+            lo,hi = e["contact_window"]
+            if not 0 < lo <= hi or hi-lo>1500 or not lo<=release<=hi:
+                raise ValueError("Invalid release range")
+            rows = [json.loads(s) for s in remote(f"cd {path} && head -n {hi} frames.jsonl").splitlines()]
+            rows = [r for r in rows if lo<=r["frame"]<=hi]
+            start = rows[0]["offset"]
+            size = rows[-1]["offset"]+rows[-1]["bytes"]-start
+            if not 0 < size < 64000000:
+                raise ValueError("Invalid video length")
+            clip = remote(f"cd {path} && tail -c +{int(start)+1} frames.mjpeg | head -c {int(size)}")
+            if len(clip)!=size:
+                raise ValueError("Truncated clip")
+            (folder/"frames.mjpeg").write_bytes(clip)
+            (folder/"frames.jsonl").write_text("".join(json.dumps(dict(r,offset=r["offset"]-start))+"\n" for r in rows))
+        answer = review(e,folder,plan,release,score)
+        response = "review-"+name+".json"
+        if e["response"] != response:
+            raise ValueError("Unexpected review file")
+        remote(f"cd {path} && cat > {response}.part && ln {response}.part {response}",
+               json.dumps(answer).encode())
+    return success
+
+
+def stop():
+    remote("touch /tmp/test1_paper_live.stop && test -f /tmp/test1_paper_live.stop")
+    print("Pi 정지 표시 확인. 실제 팔 상태도 현장에서 확인하세요.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode",choices=("check","run","stop"),nargs="?",default="check")
+    mode = parser.parse_args().mode
+    config = Path(os.environ["FIELD"])/"sort3-local.json"
+    settings = json.loads(config.read_text())
+    for key in ("PI","KEY_ALIAS","RELEASE"):
+        os.environ[key] = settings[key]
+    if mode=="stop":
+        stop()
+        return
+    field = Path(os.environ["FIELD"])
+    lock = (field/".sort3.lock").open("a")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        sys.exit("이미 실행 중입니다. 현재 창에서 확인하세요.")
+    data = Path(os.environ["DATA"])
+    bundle = Path(os.environ["BUNDLE"])
+    os.environ["PYTHONPATH"] = os.pathsep.join([str(data/settings["RELEASE"]),str(data/settings["RELEASE"]/"school_pdf")])
+    sys.path.insert(0,str(field))
+    import test1 as t
+    cfg = {**t.DEFAULTS,**(json.loads(t.CONFIG.read_text()) if t.CONFIG.exists() else {})}
+    if cfg["pi_host"]!=os.environ["PI"] or cfg["pi_runtime_root"]!="/home/pi/test1-work-runtime":
+        raise ValueError("Check Test1 Pi configuration")
+    release = os.environ["RELEASE"]
+    if not re.fullmatch("[a-f0-9]{16}",release):
+        raise ValueError("Invalid release")
+    rel = cfg["pi_runtime_root"]+"/"+release
+    t.SSH_OPTS += ["-oStrictHostKeyChecking=yes","-oHostKeyAlias="+os.environ["KEY_ALIAS"]]
+    t.load = lambda:cfg
+    t.latest_release = lambda cfg:rel
+    remote("cd "+rel+" && sha256sum -c --quiet MANIFEST.sha256")
+    t.cmd_check(None)
+    if t.runner_pid(cfg) or t.ssh(cfg, "test -f /tmp/test1_paper_live.stop && echo yes || echo no") != "yes":
+        sys.exit("Pi가 정지 상태가 아닙니다. 실행을 중단합니다.")
+    if not all(p.is_file() for p in [bundle/".venv/bin/python",bundle/"models/fusion49.pt",
+                                     bundle/"models/sorter49.npz",bundle/"fusion49.py"]):
+        raise ValueError("Model57 installation incomplete")
+    env = dict(os.environ,MODEL=settings.get("MODEL",str(bundle/"models/sorter49.npz")))
+    print("두 카메라에서 세 물체와 색종이를 찾고 있습니다.", flush=True)
+    proc = sp.run(["bash","host_cycle.sh","batch"],env=env,stdout=sp.PIPE,text=True)
+    print(proc.stdout,flush=True)
+    if proc.returncode:
+        sys.exit("동작 보류. 색종이 세 장, 세운 병과 종이·비닐의 간격, 두 카메라 및 위 진단을 확인하세요.")
+    plan = Path(next(l[5:] for l in proc.stdout.splitlines() if l.startswith("PLAN=")))
+    if mode=="check":
+        print("3종 사전 검사 통과. 모터 동작 없음.")
+        return
+    cmd = [sys.executable,field/"test1.py","run","--rule-plan",plan,
+           "--rule-release",release,"--rule-limit","3","--pi-host-key-alias",os.environ["KEY_ALIAS"]]
+    with worker(bundle) as process:
+        if response(process) != "ready":
+            raise RuntimeError("Model failed to initialize")
+        launch(cmd, plan, process)
+
+
+def launch(cmd, plan, process):
+    child = sp.Popen(cmd, stdout=sp.PIPE, text=True, bufsize=1)
+    try:
+        success = supervise(child.stdout,plan.parent,process)
+        if child.wait() or not success:
+            sys.exit("3종 실행 미완료. 현장 상태와 로그를 확인하세요.")
+    except BaseException:
+        stop()
+        raise
+
+
+if __name__=="__main__":
+    os.chdir(ROOT)
+    main()
