@@ -605,6 +605,11 @@ class RuleRunner(Runner):
             self.active_pickup = None
 
     def write(self, target, ms):
+        # Servo feedback under load must not become an intermediate opening command.
+        if getattr(self, "neck_hold", None) is not None and self.transit_tag in {
+            "plastic_lift", "plastic_raise_for_transfer", "plastic_turn_above_board", "plastic_place"
+        }:
+            target = [*target[:5], self.neck_hold]
         if self.active_grasp and target[5] >= GRIP[self.active_grasp]:
             current = self.rig.read()
             if not self.jaw_authorized:
@@ -1066,13 +1071,71 @@ def confirm_carry(runner, material, tag, lift):
         raise Stop(f"{material}: the paired images did not confirm retention after the raise")
 
 
-def surveyed_neck_trial(runner, pickup):
-    """Left-edge calibration only. Use measured end pose for the guarded pinch."""
+# Camera-specific field experiments. Never extrapolate a path to a new bottle position.
+REVIEWED_NECK_ROUTES = {
+    (364.5, 299.0): [
+        [56, 108, 16, 21, 89, 30],
+        [56, 107, 15, 21, 89, 30],
+        [56, 106, 14, 21, 89, 30],
+        [56, 104, 13, 22, 89, 30],
+        [56, 102, 12, 22, 89, 30],
+        [56, 100, 11, 23, 89, 30],
+        [56, 97, 10, 24, 89, 30],
+        [56, 95, 9, 25, 89, 30]
+    ],
+    (367, 298): [
+        [56, 108, 16, 21, 89, 30],
+        [56, 107, 15, 21, 89, 30],
+        [56, 106, 14, 21, 89, 30],
+        [56, 104, 13, 22, 89, 30],
+        [56, 102, 12, 22, 89, 30],
+        [56, 100, 11, 23, 89, 30],
+        [56, 97, 10, 24, 89, 30],
+        [56, 94, 9, 25, 89, 30]
+    ],
+    (369.0, 294.0): [
+        [57, 106, 16, 23, 88, 30],
+        [57, 105, 15, 23, 88, 30],
+        [57, 103, 14, 23, 88, 30],
+        [57, 101, 13, 24, 88, 30],
+        [57, 99, 12, 24, 88, 30],
+        [57, 97, 11, 25, 88, 30],
+        [57, 95, 10, 26, 88, 30],
+        [57, 93, 9, 27, 88, 30]
+    ],
+}
+
+
+def reviewed_neck_route(pickup, fit):
+    return (fit.get("pickup") == pickup and len(fit["model"]["view"]) == 2
+            and min(fit["model"]["view"]) >= .25
+            and fit["route"] and fit["route"] == REVIEWED_NECK_ROUTES.get(tuple(pickup)))
+
+
+def stationary_right_bottle(grip, lift):
+    """Veto a transfer if both calibrated bottle edges remain at the pickup."""
+    if any(im is None or im.shape != (480, 640) for im in (grip, lift)):
+        raise Stop("Missing calibrated overhead pair")
+    for x, y in ((405, 290), (420, 312)):
+        patch = grip[y-12:y+13, x-12:x+13]
+        search = lift[y-24:y+25, x-24:x+25]
+        _, score, _, point = cv2.minMaxLoc(cv2.matchTemplate(search, patch, cv2.TM_CCOEFF_NORMED))
+        if patch.std() < 2 or score < .90 or math.dist(point, (12, 12)) > 2:
+            return False
+    return True
+
+
+def surveyed_neck_trial(runner, pickup, fit=None):
+    """Observe the left edge or run a supervised right-hand neck trial."""
     rig, over, out = runner.rig, runner.stream, runner.out
     route = [[133,102,17,31,93,30],[133,100,16,31,93,30],[133,98,15,31,93,30],
              [133,96,14,31,93,30],[133,94,13,31,93,30],[133,92,12,30,93,30],
              [133,90,11,30,93,30]]
-    if math.dist(pickup, [74,376]) > 2:
+    if fit is not None:
+        route = fit["route"]
+        if not reviewed_neck_route(pickup, fit) or any(runner.finger_gap(q)<72 for q in route):
+            raise Stop("Unverified neck route")
+    elif math.dist(pickup, [74,376]) > 2:
         raise Stop("Rim outside surveyed neck trial")
     runner.goto([route[0][0],*HOME[1:]],min_gap=72,chunk=3,tag='neck_view_yaw')
     runner.goto([route[0][0],*route[0][1:]],min_gap=72,chunk=3,tag='neck_view_hover')
@@ -1084,7 +1147,7 @@ def surveyed_neck_trial(runner, pickup):
     baseline_gray=cv2.cvtColor(cv2.imread(str(out/verdict['reviewed_frame'])),cv2.COLOR_BGR2GRAY)
     baseline_gray=cv2.GaussianBlur(baseline_gray,(5,5),0)
     # Use the far body edge, which remains visible after the jaws obscure the rim.
-    body_windows=((151,364,15,20),(154,382,11,15))
+    body_windows = ((405,290,12,12),(420,312,12,12)) if fit else ((151,364,15,20),(154,382,11,15))
     def bottle_body_shift(photo):
         gray=cv2.GaussianBlur(cv2.cvtColor(photo,cv2.COLOR_BGR2GRAY),(5,5),0)
         offsets=[]
@@ -1112,9 +1175,72 @@ def surveyed_neck_trial(runner, pickup):
             raise Stop('Bottle position uncertain during open approach')
     image,frame=runner.frame('plastic_neck_open')
     verdict=runner.visual_gate('preclose',frame,material='plastic',measured=rig.read(),
-                               stage='observation_only',retreat_requested=True,target_center_pose=route[-1],shift_px=bottle_body_shift(image))
-    # The screened left-edge poses hide one tip. Do not close from this trial.
-    raise Stop("Left-edge neck observation complete. Exterior contact unverified.")
+                               stage='tracked_probe' if fit else 'observation_only',
+                               retreat_requested=not fit, target_center_pose=route[-1],
+                               shift_px=bottle_body_shift(image), requires_exterior_sides=True)
+    if not fit:
+        raise Stop("Left-edge neck observation complete. Exterior contact unverified.")
+    if verdict['action']!='proceed' or not verdict.get('tracked_probe') or verdict.get('exterior_sides_confirmed') is not True:
+        raise Stop('No supervised probe requested')
+    current=rig.read()
+    if max(abs(x-y) for x,y in zip(current[:5],route[-1][:5]))>2:
+        raise Stop('Pose off target')
+    body=current[:5]
+    trace = runner.open_trace
+    if min(runner.finger_gap([*body,j]) for j in range(30,151))<25:
+        raise Stop('Insufficient jaw clearance')
+    def reopen(reason):
+        runner.goto([*body,30],min_gap=25,chunk=6,tag='probe_reopen')
+        runner.open_trace = trace
+        _,photo=runner.frame('reopened')
+        runner.visual_gate('preclose',photo,material='plastic',measured=rig.read(),
+                           retreat_requested=True,reason=reason)
+        raise Stop(reason)
+    probe_reference,_,_=over.fresh()
+    baseline_gray=cv2.GaussianBlur(cv2.cvtColor(probe_reference,cv2.COLOR_BGR2GRAY),(5,5),0)
+    for jaw in [34,38,42,46,54,62,70,78,86,90,94,98,100,106,112,116,120,123,126,129,132,135,138,140,143,146,149]:
+        measured=runner.write([*body,jaw],400)
+        if max(abs(a-b) for a,b in zip(measured[:5],body))>2:
+            raise Stop('Probe arm drift')
+        shifts=[]
+        last_time=time.monotonic()
+        for _ in range(7):
+            photo,_,idx=over.fresh()
+            if time.monotonic()-last_time>.8:
+                raise Stop("Stale bottle view")
+            last_time=time.monotonic()
+            shifts.append(bottle_body_shift(photo))
+        runner.log('tracked_probe',commanded=jaw,measured=measured,shifts=shifts)
+        reliable=[x for x in shifts if x is not None]
+        uncertain=len(reliable)<4 or any(np.linalg.norm(x)>=3 for x in reliable)
+        measured=rig.read()
+        resistance=jaw-measured[5]>=3
+        if uncertain or resistance or jaw in (86,98,112,120,132,140,146,149):
+            _,photo=runner.frame('probe_review')
+            decision=runner.visual_gate('wide_close',photo,material='plastic',measured=measured,
+                          commanded=jaw,shifts=shifts,resistance=resistance,uncertain=uncertain)
+            if decision['action']!='proceed':
+                raise Stop('Probe stopped')
+            if decision.get('reopen'):
+                reopen('Probe returned after visual inspection')
+            if uncertain or resistance or jaw==149:
+                if decision.get('test_lift') and resistance and jaw>=120 and not uncertain:
+                    break
+                reopen('Probe ended before lift')
+    grip=jaw
+    if not resistance: reopen('No grip resistance')
+    _,frame=runner.frame('plastic_grip')
+    runner.final_grip_resistance=resistance
+    runner.log('grip',material='plastic',frame=frame,measured=measured,commanded=grip,
+               resisted=resistance)
+    runner.neck_hold = grip
+    for pose in reversed(route[:-1]):
+        runner.goto([pose[0],*pose[1:5],grip],min_gap=25,chunk=2,tag='plastic_lift')
+    _,lift=runner.frame('plastic_lift')
+    if stationary_right_bottle(cv2.imread(str(out/frame), 0), cv2.imread(str(out/lift), 0)):
+        runner.log("carry_guard", material="plastic", frame=lift, reason="Both body edges stationary")
+        raise Stop("Bottle still visible at pickup after lift")
+    return rig.read(), grip, lift, resistance
 
 
 def execute(args, runner, reference, selected, spec):
@@ -1151,7 +1277,11 @@ def execute(args, runner, reference, selected, spec):
                 raise Stop("Bottle changed after wrist alignment")
             pad = verify_pad(reference, before, pad_key, spec["pads"][pad_key])
         runner.log("acquire", material=name, pixel=pixel, pad=pad, frame=frame)
-        if name == "plastic" and spec.get("neck_fit_trial") is True:
+        if name == "plastic" and spec.get("pet_fit"):
+            if selected != ["plastic"] or "host_capture" not in spec:
+                raise Stop("Requires a dedicated fresh trial")
+            elevated, grip, lift, held = surveyed_neck_trial(runner, pixel, spec["pet_fit"])
+        elif name == "plastic" and spec.get("neck_fit_trial") is True:
             if selected != ["plastic"] or not spec.get("review_wrist_center") or "host_capture" not in spec:
                 raise Stop("Measured neck approach requires an isolated wrist-checked trial")
             surveyed_neck_trial(runner, pixel)

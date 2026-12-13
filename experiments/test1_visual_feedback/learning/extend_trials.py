@@ -1,4 +1,4 @@
-"""Append explicitly reviewed, completed grip and release pairs to a new training snapshot."""
+"""Append explicitly reviewed, successful transfers or rejected lifts to a new training snapshot."""
 import argparse
 import json
 import shutil
@@ -19,8 +19,11 @@ def extend(source, dest, trials):
         name = grip["material"]
         lift = next(e for e in events if e.get("phase") == "lift" and
                     e["event"] == "visual_review" and e["material"] == name)
-        if not any(e["event"] == "transfer_complete" and e["material"] == name for e in events):
-            raise ValueError("Missing verified transfer")
+        placed = any(e["event"] == "transfer_complete" and e["material"] == name for e in events)
+        rejected = any(e["event"] == "grasp_verdict" and e["material"] == name
+                       and e.get("confirmed") is False for e in events)
+        if placed == rejected:
+            raise ValueError("Require exactly one verified transfer or reviewed lift failure")
         plan = json.loads((trial / "plan.json").read_text())
         target = dest / "raw" / group
         (target / "wrist").mkdir(parents=True)
@@ -29,7 +32,7 @@ def extend(source, dest, trials):
         for view in (".", "wrist"):
             for event in (grip, lift):
                 shutil.copy(root / view / event["frame"], target / view)
-        reviews.append([group, lift["frame"], True, True])
+        reviews.append([group, lift["frame"], placed, placed])
     (dest / "reviewed.json").write_text(json.dumps(reviews, indent=2))
     prep.ROOT, prep.RAW = dest, dest / "raw"
     prep.main()

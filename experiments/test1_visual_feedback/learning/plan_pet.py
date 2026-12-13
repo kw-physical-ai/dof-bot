@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 from scipy.optimize import least_squares
 
-from neck_fit import search, tips
+from neck_fit import search, tips, contact
 from neck_visibility import visibility
 from test1_auto import Runner, finger_points
 from test1_metric_plan import camera_point, reject_contact_pose
@@ -34,17 +34,33 @@ def screen(cam, plane, pixel):
                              bounds=([25,8,0,0,84], [160,135,98,130,96])).x
 
     seeds = []
-    for seed in [[yaw,90,11,30,90], [yaw,67,46,12,90], [yaw,77,21,30,90]]:
+    for seed in [[yaw,90,11,30,90], [yaw,67,46,12,90], [yaw,77,21,30,90],
+                 [yaw,101,4,37,90], [yaw,80,32,20,90], [yaw,70,38,16,90]]:
         v = fit(seed, axis+[0,0,10])
         for y in (int(yaw), int(yaw)+1):
-            seeds.append([y, *np.rint(v[1:]).astype(int)])
+            for wrist in (85,90,95):
+                seeds.append([y, *np.rint(v[1:4]).astype(int), wrist])
     ranked, num = search(axis, seeds)
     for c in ranked:
         c["view"] = visibility(arm, cam, [*c["pose"], 30])
         c["quality"] = min(c["view"]) - .05*c["score"]
     result = dict(pickup=pixel, axis=axis.tolist(), tested=num, opposed=len(ranked),
                   visible=sum(min(c["view"]) >= .25 for c in ranked), route=None)
-    for candidate in sorted(ranked, key=lambda x: -x["quality"]):
+    # Right-side trials showed up to one degree of shoulder error and early
+    # unilateral contact. Reject a fit that requires a perfect servo response.
+    result["robust"] = 0
+    robust = []
+    for candidate in ranked:
+        q = list(candidate["pose"])
+        if any(max(abs(x-y) for x,y in zip(q, failed)) <= 1 for failed in
+               [(56,96,9,25,89), (56,95,9,25,89), (56,94,9,25,89), (57,93,9,27,88)]):
+            continue
+        if not all(contact(finger_points(arm, [q[0], q[1]+delta, *q[2:], candidate["jaw"]])-axis, spans)
+                   for delta in (-1, 1)):
+            continue
+        robust.append(candidate)
+    result["robust"] = len(robust)
+    for candidate in sorted(robust, key=lambda x: -x["quality"]):
         q = candidate["pose"]
         if min(candidate["view"]) < .25:
             continue

@@ -33,3 +33,29 @@ class FieldTests(TestCase):
                                            vinyl=dict(pixel=[410, 260], score=score, margin=.15))
                                       for _ in range(2)]
                 self.assertEqual(review(first, second, {})["paper"]["status"], status)
+
+    def test_reviewed_neck_path(self):
+        from rule_sort import REVIEWED_NECK_ROUTES, reviewed_neck_route
+        for pixel, route in REVIEWED_NECK_ROUTES.items():
+            fit = dict(pickup=list(pixel), route=route, model={"view": [.6, .6]})
+            self.assertTrue(reviewed_neck_route(list(pixel), fit))
+            self.assertFalse(reviewed_neck_route([300, 300], fit))
+            self.assertFalse(reviewed_neck_route(list(pixel), dict(fit, route=route[:-1])))
+            self.assertFalse(reviewed_neck_route(list(pixel), dict(fit, model={"view": [.1, .6]})))
+
+    def test_last_pose_before_lift_review(self):
+        from learning.lift_crops import last_lift_pose
+        move = dict(event="moved", tag="plastic_lift")
+        events = [dict(move, step=1), dict(move, step=2), dict(event="visual_review", phase="lift"), move]
+        self.assertEqual(last_lift_pose(events, "plastic")["step"], 2)
+        with self.assertRaises(ValueError):
+            last_lift_pose([dict(event="grip"), move], "plastic")
+
+    def test_stationary_body_veto(self):
+        from rule_sort import stationary_right_bottle, Stop
+        image = np.random.default_rng(1).integers(0, 255, (480, 640), dtype=np.uint8)
+        self.assertTrue(stationary_right_bottle(image, image))
+        self.assertFalse(stationary_right_bottle(image, np.roll(image, 6, axis=1)))
+        self.assertFalse(stationary_right_bottle(image*0, image*0))
+        with self.assertRaises(Stop):
+            stationary_right_bottle(image, None)
