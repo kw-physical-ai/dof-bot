@@ -162,4 +162,11 @@ python scene_pickups.py bank.npz --review first.jpg second.jpg
 
 For the upright bottle measured on this board, add `--pickup-bank bank.npz --rim-height-mm 80` to the field watcher. This mode searches two fresh frames across the image. It reports a `proposal` for review only. It derives the bottle footprint using the plane and height estimate and omits old XY corrections. Check the actual height for a different bottle. Ambiguous, overlapping and unstable candidates are withheld. Vinyl folds can shift the apparent knot. Confirm the knot visually. The route score compares planar travel and does not certify obstacle clearance.
 
-After confirmed lift and retention, the standard transfer uses joint targets in `rule_sort.FIXED_DROPS`. Blue uses the verified paper pose. Red uses the corrected film release from the recording with first contact at (584, 296). Green retains the mirrored approach and lower pose pending a verified bottle release. The gripper holds its commanded angle through transit. The simulator rewards a correctly identified successful grasp. First contact remains a separate sorting metric. No trained policy writes servo targets directly.
+After confirmed lift and retention, the standard transfer uses joint targets in `rule_sort.FIXED_DROPS`. Blue uses the verified paper pose. Red uses the corrected film release from the recording with first contact at (584, 296). Green uses the mirrored approach and lower pose. In H1F50w the overhead review estimated first contact near the image edge at frame 2304 (145.6 s). The automatic placement check was inconclusive. A later wrist image showed the upright bottle on green. The gripper holds its commanded angle through transit. The simulator rewards a correctly identified successful grasp. First contact remains a separate sorting metric. No trained policy writes servo targets directly.
+
+
+## Limits of the latest field trials
+
+The external neck route for rim (335, 276) requires the reviewed fit and camera setup. The two body patches track motion during approach. Do not translate these joint targets to a new layout. A separate paper retry reached blue at 174.4 s on its own clock. Neither recording qualifies as a three-item timed run.
+
+At the reviewed vinyl knot (116, 390), the wrist rotates only for observation and returns before descent. The two observations yielded 828 and 563 changed pixels. These measure motion, not independent visibility of both fingertips. The bottle obscured the wrist view and the operator stopped before descent. Exclude this trial from lift labels.

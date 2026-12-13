@@ -686,6 +686,25 @@ class RuleRunner(Runner):
         return super().choose_pitch(xyz, seed, jaw)
 
     def locate_fingers(self, q, tag):
+        # At this left-edge hover the forearm hides the second tip.
+        # Roll only for observation, then return before computing the descent.
+        if (self.active_grasp == "vinyl" and tuple(self.active_pickup) == (116, 390)
+                and 140 <= q[0] <= 149
+                and 105 <= q[4] <= 118 and 35 <= q[5] <= 42):
+            view = [*q[:4], 145, q[5]]
+            for roll in range(q[4], 146):
+                for jaw in (q[5], 65, 95):
+                    if self.finger_gap([*q[:4], roll, jaw]) < 35:
+                        raise Stop("Insufficient clearance for left-edge observation")
+            measured = self.goto(view, min_gap=35, chunk=4, tag="observe_left_tip")
+            error = self.measure_finger_change(measured, tag)
+            restored = self.goto(q, min_gap=35, chunk=4, tag="restore_left_tip")
+            if max(abs(a - b) for a, b in zip(restored, q)) > 3:
+                raise Stop("Wrist did not return from observation")
+            return error
+        return self.measure_finger_change(q, tag)
+
+    def measure_finger_change(self, q, tag):
         before, a = self.frame(tag + "_jawA")
         self.write([*q[:5], 95], 400)
         after, b = self.frame(tag + "_jawB")
@@ -1082,6 +1101,16 @@ def confirm_carry(runner, material, tag, lift):
 
 # Camera-specific field experiments. Never extrapolate a path to a new bottle position.
 REVIEWED_NECK_ROUTES = {
+    (335, 276): [
+        [63, 78, 58, 4, 102, 30],
+        [63, 77, 57, 4, 102, 30],
+        [63, 75, 56, 4, 102, 30],
+        [63, 74, 55, 4, 102, 30],
+        [63, 72, 54, 4, 102, 30],
+        [63, 70, 54, 5, 102, 30],
+        [63, 68, 53, 5, 102, 30],
+        [63, 66, 52, 6, 102, 30],
+    ],
     # Right-hand scene, lower contact with joint 4 away from its end stop.
     (364, 282): [
         [57, 78, 58, 4, 102, 30],
@@ -1221,6 +1250,8 @@ def surveyed_neck_trial(runner, pickup, fit=None):
         body_windows = ((410,278,12,12), (423,300,12,12))
     elif fit and tuple(pickup) == (368, 285):
         body_windows = ((414,285,12,12), (420,304,12,12))
+    elif fit and tuple(pickup) == (335, 276):
+        body_windows = ((375,269,12,12), (392,280,12,12))
     def bottle_body_shift(photo):
         gray=cv2.GaussianBlur(cv2.cvtColor(photo,cv2.COLOR_BGR2GRAY),(5,5),0)
         offsets=[]

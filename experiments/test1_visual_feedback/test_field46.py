@@ -10,6 +10,24 @@ import numpy as np
 
 
 class FieldTests(TestCase):
+    def test_left_observation_only_at_reviewed_knot(self):
+        from unittest.mock import Mock
+        from rule_sort import RuleRunner, Stop
+        q = [145, 59, 47, 20, 112, 40]
+        runner = Mock(active_grasp="vinyl", active_pickup=[115, 390])
+        runner.goto.side_effect = lambda pose, **kwargs: pose
+        RuleRunner.locate_fingers(runner, q, "other")
+        runner.goto.assert_not_called()
+        runner.active_pickup = [116, 390]
+        runner.finger_gap.return_value = 34
+        with self.assertRaises(Stop):
+            RuleRunner.locate_fingers(runner, q, "blocked")
+        runner.goto.assert_not_called()
+        runner.finger_gap.return_value = 65
+        RuleRunner.locate_fingers(runner, q, "checked")
+        self.assertEqual([call.args[0][4] for call in runner.goto.call_args_list], [145, 112])
+        runner.measure_finger_change.assert_called_with([*q[:4], 145, 40], "checked")
+
     def test_only_paper_uses_free_pitch_for_observation(self):
         from rule_sort import RuleRunner, Runner
         runner = object.__new__(RuleRunner)
