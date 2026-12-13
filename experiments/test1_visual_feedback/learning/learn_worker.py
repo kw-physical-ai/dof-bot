@@ -130,6 +130,11 @@ def append_reviewed_trials(runtime, dataset, records):
             dest.mkdir(parents=True, exist_ok=True)
             for name in ("log.jsonl", grip, frame):
                 shutil.copyfile(log.parent / name, dest / name)
+            for name in (grip, frame):
+                wrist = log.parent / "wrist" / name
+                if wrist.is_file():
+                    (dest / "wrist").mkdir(exist_ok=True)
+                    shutil.copyfile(wrist, dest / "wrist" / name)
             plan = log.parent.parent / "plan.json"
             if plan.is_file():
                 calibration = json.loads(plan.read_text()).get("camera_override")

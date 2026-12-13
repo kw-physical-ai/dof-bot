@@ -47,6 +47,7 @@ def main():
                                    "--material", material, "--output-dir", str(args.output)]
                         subprocess.run(command, check=True)
                         subprocess.run([*command, "--paired"], check=True)
+                        subprocess.run([*command, "--wrist"], check=True)
                     last = snapshot
         time.sleep(min(60, max(0, deadline - time.monotonic())))
     print(json.dumps({"event": "finished"}), flush=True)
