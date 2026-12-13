@@ -80,3 +80,12 @@ class FieldTests(TestCase):
         with self.assertRaises(Stop):
             check_jaw_opening(126, 134)
         check_jaw_opening(126, 127)
+
+
+class MotionEvidenceTests(TestCase):
+    def test_coherence(self):
+        from pet_motion import summarize
+        self.assertEqual(summarize([[1, 0]]*12)['status'], 'stationary')
+        self.assertEqual(summarize([[20, 15]]*9 + [[1, 0]])['status'], 'coherent_motion')
+        for data in ([], [[22, 14]]*7, [[20, 15]]*5 + [[0, 0]]*5, [[5, 0]]*10):
+            self.assertEqual(summarize(data)['status'], 'inconclusive')

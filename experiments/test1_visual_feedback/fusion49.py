@@ -163,7 +163,15 @@ def evaluate(path,trial,attempt=1):
         verdict='review'
     else:
         verdict='lift' if chosen>0 else 'miss'
-    return dict(material=name,shared_score=round(score,5),score=round(chosen,5),
+    evidence = {}
+    if name == 'plastic':
+        from pet_motion import motion
+        acquisition = next((e for e in reversed(events[:start]) if e['event']=='acquire'), {})
+        if acquisition.get('material') == name and acquisition.get('pixel') is not None:
+            evidence['overhead_motion'] = motion(cv2.imread(str(paths[0]), 0),
+                                                 cv2.imread(str(paths[1]), 0),
+                                                 acquisition['pixel'])
+    return dict(**evidence,material=name,shared_score=round(score,5),score=round(chosen,5),
                 predicted_lift=chosen>0,verdict=verdict,
                 wrist_used=bool(wrist),requires_review=True,motion_enabled=False)
 

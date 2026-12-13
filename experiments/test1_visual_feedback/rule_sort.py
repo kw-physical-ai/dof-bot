@@ -622,6 +622,8 @@ class RuleRunner(Runner):
         if any(stream.error is not None or time.monotonic() - stream.last_frame_at > .8
                for stream in (self.stream, self.wrist)):
             raise Stop("Overhead or wrist stream is stale; refusing motor command")
+        if self.transit_tag == 'probe_reopen':
+            ms = max(420, ms)
         original_ms = ms
         if self.transit_tag:
             ms = transit_duration(ms, self.transit_tag, self.finger_gap(target))
@@ -1075,6 +1077,17 @@ def confirm_carry(runner, material, tag, lift):
 
 # Camera-specific field experiments. Never extrapolate a path to a new bottle position.
 REVIEWED_NECK_ROUTES = {
+    # Right-hand scene, lower contact with joint 4 away from its end stop.
+    (364, 282): [
+        [57, 78, 58, 4, 102, 30],
+        [57, 77, 57, 4, 102, 30],
+        [57, 75, 56, 4, 102, 30],
+        [57, 74, 55, 4, 102, 30],
+        [57, 72, 54, 4, 102, 30],
+        [57, 70, 54, 5, 102, 30],
+        [57, 68, 53, 5, 102, 30],
+        [57, 66, 52, 6, 102, 30]
+    ],
     (368, 285): [
         [58, 86, 53, 0, 75, 30],
         [58, 84, 52, 0, 75, 30],
@@ -1199,7 +1212,9 @@ def surveyed_neck_trial(runner, pickup, fit=None):
     baseline_gray=cv2.GaussianBlur(baseline_gray,(5,5),0)
     # Use the far body edge, which remains visible after the jaws obscure the rim.
     body_windows = ((405,290,12,12),(420,312,12,12)) if fit else ((151,364,15,20),(154,382,11,15))
-    if fit and tuple(pickup) == (368, 285):
+    if fit and tuple(pickup) == (364, 282):
+        body_windows = ((410,278,12,12), (423,300,12,12))
+    elif fit and tuple(pickup) == (368, 285):
         body_windows = ((414,285,12,12), (420,304,12,12))
     def bottle_body_shift(photo):
         gray=cv2.GaussianBlur(cv2.cvtColor(photo,cv2.COLOR_BGR2GRAY),(5,5),0)
@@ -1251,7 +1266,7 @@ def surveyed_neck_trial(runner, pickup, fit=None):
     if min(runner.finger_gap([*body,j]) for j in range(30,151))<25:
         raise Stop('Insufficient jaw clearance')
     def reopen(reason):
-        runner.goto([*body,30],min_gap=25,chunk=6,tag='probe_reopen')
+        runner.goto([*body,30],min_gap=25,chunk=4,tag='probe_reopen')
         runner.open_trace = trace
         _,photo=runner.frame('reopened')
         runner.visual_gate('preclose',photo,material='plastic',measured=rig.read(),
