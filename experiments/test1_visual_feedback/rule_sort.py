@@ -981,8 +981,9 @@ def board_offsets(reference, current):
     """Match fixed pad corners during closure, independently of the grasp ROI."""
     a, b = (cv2.cvtColor(im, cv2.COLOR_BGR2GRAY) for im in (reference, current))
     hsv = cv2.cvtColor(reference, cv2.COLOR_BGR2HSV)
+    now = cv2.cvtColor(current, cv2.COLOR_BGR2HSV)
     offsets = {}
-    for name, bands in (("red", [(0,10),(168,179)]), ("green", [(35,85)]), ("blue", [(95,135)])):
+    for name, bands in (("red", [(0,10),(168,179)]), ("green", [(35,62)]), ("blue", [(95,135)])):
         mask = np.zeros_like(a)
         for lo, hi in bands:
             # Dark red bench trim touches the red pad at the right image border.
@@ -990,9 +991,20 @@ def board_offsets(reference, current):
         _, _, stats, _ = cv2.connectedComponentsWithStats(mask)
         if len(stats) < 2:
             continue
-        x,y,w,h,area = max(stats[1:], key=lambda row: row[4])
+        # A green PCB on the moving arm can have more pixels than the pad.
+        # Reject sparse components before choosing a reference landmark.
+        solid = [row for row in stats[1:] if row[4] >= .55 * row[2] * row[3]]
+        if not solid:
+            continue
+        x,y,w,h,area = max(solid, key=lambda row: row[4])
         if area < 700 or min(w,h) < 20:
             continue
+        if name == "green":
+            # A covered sheet has no reliable corners. Keep the two-landmark minimum.
+            current_mask = cv2.inRange(now, (35,85,40), (62,255,255))
+            visible = cv2.countNonZero(current_mask[max(0,y-14):y+h+14,max(0,x-14):x+w+14])
+            if visible < .8 * area:
+                continue
         region = np.zeros_like(mask)
         region[max(0,y-3):y+h+3,max(0,x-3):x+w+3] = 255
         corners = cv2.goodFeaturesToTrack(mask, 6, .1, 18, mask=region)
@@ -1006,6 +1018,13 @@ def board_offsets(reference, current):
                 continue
             search = b[v-24:v+25,u-24:u+25]
             _, score, _, (dx,dy) = cv2.minMaxLoc(cv2.matchTemplate(search,patch,cv2.TM_CCOEFF_NORMED))
+            if name == "green":
+                # A passing link can cover a pad corner and resemble its edge in grayscale.
+                patch_mask = mask[v-10:v+11,u-10:u+11] > 0
+                found = now[v-24+dy:v-3+dy,u-24+dx:u-3+dx]
+                green = cv2.inRange(found, (35,85,40), (62,255,255)) > 0
+                if np.count_nonzero(patch_mask & green) < .8 * np.count_nonzero(patch_mask):
+                    continue
             if score >= .9:
                 shifts.append([dx-14,dy-14])
         if shifts:

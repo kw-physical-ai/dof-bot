@@ -92,6 +92,24 @@ class BoardRegistrationTests(TestCase):
             with self.assertRaises(Stop):
                 check_board_offsets(board_offsets(board,changed))
 
+    def test_moving_green_circuit_board_is_not_a_pad(self):
+        import cv2
+        import numpy as np
+        from rule_sort import board_offsets, check_board_offsets, Stop
+        board = np.full((480,640,3),220,np.uint8)
+        cv2.rectangle(board,(4,355),(48,415),(0,128,0),-1)
+        cv2.rectangle(board,(510,225),(565,286),(0,0,180),-1)
+        def arm(image, x):
+            view = image.copy()
+            cv2.rectangle(view,(x,300),(x+100,450),(0,128,0),10)
+            return view
+        reference = arm(board,96)
+        offsets = board_offsets(reference,arm(board,108))
+        check_board_offsets(offsets)
+        self.assertEqual(offsets["green"], [0,0])
+        with self.assertRaises(Stop):
+            check_board_offsets(board_offsets(reference,arm(np.roll(board,6,axis=0),96)))
+
     def test_midstroke_clearance_veto(self):
         from unittest.mock import Mock
         from rule_sort import RuleRunner, Stop
