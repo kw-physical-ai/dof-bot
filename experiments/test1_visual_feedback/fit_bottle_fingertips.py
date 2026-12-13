@@ -18,10 +18,13 @@ def main():
     parser.add_argument("--rim-height", type=float, default=62.)
     parser.add_argument("--neck-depth", type=float, default=4.)
     parser.add_argument("--neck-radius", type=float, help="Measured outside radius at the pinch height, in mm")
+    parser.add_argument("--pitch", type=float, help="Target gripper pitch in degrees for a camera-view trial")
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
     if args.neck_radius is not None and (not math.isfinite(args.neck_radius) or args.neck_radius <= 0):
         parser.error("--neck-radius requires a finite positive value")
+    if args.pitch is not None and (not math.isfinite(args.pitch) or not 90 <= args.pitch <= 180):
+        parser.error("--pitch must be between 90 and 180 degrees")
     modules = args.bundle / "school_pdf" if (args.bundle / "school_pdf").is_dir() else args.bundle
     sys.path[:0] = [str(modules.resolve()), str(args.bundle.resolve())]
     from test1_auto import FINGER_LINKS, Runner, finger_points
@@ -50,10 +53,13 @@ def main():
         return np.stack([mesh[slices[name]].mean(0) for name in ("Rlink2_Link", "Llink2_Link")])
 
 
-    def fit(target, initial, jaw):
+    def fit(target, initial, jaw, pitch=None):
         def residual(q):
             r, l = fingertips(q, jaw)
-            return np.r_[(r + l) / 2 - target, (r[2] - l[2]) * .8, (q - initial) * .04]
+            error = np.r_[(r + l) / 2 - target, (r[2] - l[2]) * .8, (q - initial) * .04]
+            if pitch is not None:
+                return np.r_[error, (270 - sum(q[1:4]) - pitch) * 2.]
+            return error
 
         result = least_squares(residual, initial, bounds=(joint_low, joint_high), max_nfev=65)
         pose = np.rint(result.x).astype(int).tolist()
@@ -61,6 +67,8 @@ def main():
         err = float(np.linalg.norm(tips.mean(0) - target))
         if err > 4 or abs(tips[0, 2] - tips[1, 2]) > 7:
             raise ValueError("Fingertip centers did not converge")
+        if pitch is not None and abs(270 - sum(pose[1:4]) - pitch) > 4:
+            raise ValueError("The target camera pitch was not reached")
         reject_contact_pose(pose)
         return pose, err
 
@@ -131,7 +139,7 @@ def main():
         for angle in (28, 42, 60, 80, 100, 122, 145):
             for shoulder, elbow, wrist in ((65, 23, 42), (85, 12, 30), (42, 52, 40)):
                 try:
-                    pose, err = fit(neck, [yaw,shoulder,elbow,wrist,angle], jaw)
+                    pose, err = fit(neck, [yaw,shoulder,elbow,wrist,angle], jaw, pitch=args.pitch)
                     route = [pose]
                     for elevation in (8,16,24,32,40,48,56,64):
                         q, _ = fit(neck + [0,0,elevation], route[-1], jaw)
