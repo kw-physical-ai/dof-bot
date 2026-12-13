@@ -31,11 +31,11 @@ MOTION_REVIEWS = {"wrist_center", "prestart", "descent", "preclose", "wide_close
 SETTLED_MOTION_REVIEWS = {"descent", "preclose", "carry"}
 
 
-# Joint 6 keeps the measured grasp until the final opening command.
+# Joints 1–5 target the surveyed pads. Joint 6 retains the grasp command until release.
 # The red waypoint includes the correction from verified contact at (584, 296).
 FIXED_DROPS = {
     "paper": (((86, 21, 64, 70, 90),), 40),
-    "vinyl": (((32, 63, 24, 58, 90),), 60),
+    "vinyl": (((32, 63, 24, 58, 90),), HOME[5]),
     "plastic": (((151, 58, 30, 64, 91), (151, 56, 30, 64, 91)), 60),
 }
 
@@ -918,10 +918,8 @@ def verify_pad(reference, current, color, expected):
 
 
 def record_release(runner, name, pose):
-    if name == "vinyl":
-        pose = [*pose[:5], HOME[5]]
     runner.stream.capture(runner.out / f"{name}_release_start.jpg")
-    runner.log("release_start", material=name, video="frames.mjpeg")
+    runner.log("release_start", material=name, video="frames.mjpeg", opening_target=pose)
     runner.goto(pose, min_gap=12, tag=f"{name}_release")
     runner.log("release_end", material=name, video="frames.mjpeg")
     time.sleep(1.)
@@ -1429,6 +1427,9 @@ def execute(args, runner, reference, selected, spec):
                 raise Stop("Calculated paper placement clearance is too small")
             runner.log("drop_target", material=name, pixel=spec["drop_pixel"], target=place)
             poses = [place, [*place[:5], poses[-1][5]]]
+        else:
+            runner.log("fixed_placement", material=name, color=pad_key,
+                       holding_targets=poses[:-1], opening_deg=poses[-1][5])
         current = runner.rig.read()
         carry = [*HOME[1:5], grip]
         runner.goto([current[0], *carry], min_gap=27, tag=f"{name}_raise_for_transfer")

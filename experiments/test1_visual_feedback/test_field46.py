@@ -89,3 +89,27 @@ class MotionEvidenceTests(TestCase):
         self.assertEqual(summarize([[20, 15]]*9 + [[1, 0]])['status'], 'coherent_motion')
         for data in ([], [[22, 14]]*7, [[20, 15]]*5 + [[0, 0]]*5, [[5, 0]]*10):
             self.assertEqual(summarize(data)['status'], 'inconclusive')
+
+
+class DropTests(TestCase):
+    def test_fixed_destinations_keep_grip_until_opening(self):
+        from rule_sort import placement_poses, COLORS
+        expected = {
+            'plastic': ('green', [[151, 58, 30, 64, 91], [151, 56, 30, 64, 91]], 60),
+            'paper': ('blue', [[86, 21, 64, 70, 90]], 40),
+            'vinyl': ('red', [[32, 63, 24, 58, 90]], 30),
+        }
+        for material, (pad, poses, opening) in expected.items():
+            self.assertEqual(COLORS[material], pad)
+            for grip in (124, 138, 160):
+                targets = placement_poses(material, grip)
+                self.assertEqual(targets[:-1], [q+[grip] for q in poses])
+                self.assertEqual(targets[-1], poses[-1]+[opening])
+
+    def test_right_blue_is_explicit_and_isolated(self):
+        from rule_sort import placement_poses
+        self.assertEqual(placement_poses('paper', 137, blue_right=True)[0][0], 83)
+        self.assertEqual(placement_poses('paper', 137)[0][0], 86)
+        for material in ('plastic', 'vinyl'):
+            self.assertEqual(placement_poses(material, 138, blue_right=True),
+                             placement_poses(material, 138))
