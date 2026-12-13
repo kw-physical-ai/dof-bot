@@ -27,6 +27,7 @@ from test1_scene import destinations
 GRIP = {"paper": 117, "vinyl": 160, "plastic": 124}
 BOTTLE_EXTERIOR_WRIST = 65
 MOTION_REVIEWS = {"prestart", "descent", "preclose", "wide_close", "lift", "carry", "before_release"}
+SETTLED_MOTION_REVIEWS = {"descent", "preclose", "carry"}
 
 
 def review_scene_delta(reviewed, current):
@@ -318,6 +319,12 @@ class RuleRunner(Runner):
                 current = None
             if current != revision or stopped != (current is not None):
                 raise Stop(f"{phase}: the stop marker changed during visual review")
+
+        if phase in SETTLED_MOTION_REVIEWS:
+            # Keep the immediate frame in the recording, and review the pair after servo settling.
+            time.sleep(1)
+            check_marker()
+            _, frame = self.frame(f"{phase}_settled")
 
         for attempt in range(3):
             review = self.out / f"review-{frame}.json"

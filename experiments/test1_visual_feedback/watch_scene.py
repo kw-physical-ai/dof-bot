@@ -73,10 +73,14 @@ def observe(args, first, second, joints, scratch, updates=None, recent=()):
     images = [cv2.imread(str(path)) for path in (first, second)]
     if reference is None or any(image is None or image.shape != reference.shape for image in images):
         raise Stop("Scene images must match the reviewed camera mode")
+    pad_reference_path = getattr(args, "pad_reference", None)
+    pad_reference = cv2.imread(str(pad_reference_path)) if pad_reference_path else reference
+    if pad_reference is None or pad_reference.shape != reference.shape:
+        raise Stop("The pad reference must match the reviewed camera mode")
     pads = {}
     for color, pixel in base["known_pad_pixels"].items():
         try:
-            matched = [verify_pad(reference, image, color, pixel).tolist() for image in images]
+            matched = [verify_pad(pad_reference, image, color, pixel).tolist() for image in images]
         except (Stop, ValueError):
             continue
         if math.dist(*matched) <= 3:
@@ -250,6 +254,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("reference", "annotations", "camera", "canvas-map", "out"):
         parser.add_argument(f"--{name}", required=True, type=Path)
+    parser.add_argument("--pad-reference", type=Path, help="Parked reference showing the destination sheets")
     parser.add_argument("--frames", nargs=2, type=Path)
     parser.add_argument("--relocation", action="append", type=Path, default=[])
     parser.add_argument("--relocation-root", type=Path)
