@@ -19,6 +19,8 @@ def main():
     parser.add_argument("--neck-depth", type=float, default=4.)
     parser.add_argument("--neck-radius", type=float, help="Measured outside radius at the pinch height, in mm")
     parser.add_argument("--pitch", type=float, help="Target gripper pitch in degrees for a camera-view trial")
+    parser.add_argument("--open-jaw", type=int, choices=range(30, 41), default=40,
+                        help="Jaw angle during the modeled open approach (30–40 degrees)")
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
     if args.neck_radius is not None and (not math.isfinite(args.neck_radius) or args.neck_radius <= 0):
@@ -146,7 +148,7 @@ def main():
                         if max(abs(a-b) for a,b in zip(q,route[-1])) > 12:
                             raise ValueError("Descent is discontinuous")
                         route.append(q)
-                    route = [[*q,40] for q in reversed(route)]
+                    route = [[*q, args.open_jaw] for q in reversed(route)]
                     hover = route[0]
                     transit = clearance([hover[0],150,0,0,90,30],hover)
                     if transit < 72:
