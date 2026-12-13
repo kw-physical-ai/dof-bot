@@ -121,3 +121,46 @@ class BoardRegistrationTests(TestCase):
         with self.assertRaisesRegex(Stop,"jaw stroke"):
             RuleRunner.confirm_close(runner,[49,74,8,31,124,160])
         runner.write.assert_not_called()
+
+
+class PairedFrameTests(TestCase):
+    def test_verify_both_frames_before_saving(self):
+        import cv2
+        import numpy as np
+        from unittest.mock import patch
+        from sort3 import download_pair
+        a,b = [cv2.imencode('.jpg',np.full((480,640,3),i,np.uint8))[1].tobytes()
+               for i in (30,200)]
+        wire = f"{len(a)}\n{len(b)}\n".encode()+a+b
+        with TemporaryDirectory() as tmp, patch("sort3.remote") as remote:
+            root=Path(tmp)
+            (root/"wrist").mkdir()
+            for bad in (wire[:-1], wire+b'X', b'1\n1\nab'):
+                remote.return_value=bad
+                with self.assertRaises(ValueError):
+                    download_pair('run',root,'pair.jpg')
+                self.assertFalse((root/'pair.jpg').exists())
+            remote.return_value=wire
+            download_pair('run',root,'pair.jpg')
+            self.assertEqual((root/'pair.jpg').read_bytes(),a)
+            self.assertEqual((root/'wrist/pair.jpg').read_bytes(),b)
+
+    def test_refresh_reuses_only_the_current_grip_score(self):
+        from unittest.mock import patch
+        from sort3 import supervise
+        events=[]
+        for i in range(2):
+            for kind in ['grip','visual_review','visual_review']:
+                name=f'{len(events)}.jpg'
+                events.append(json.dumps(dict(event=kind,frame=name,phase='lift',
+                                              response='review-'+name+'.json')))
+        with TemporaryDirectory() as tmp, patch('sort3.download_pair') as pairs, \
+             patch('sort3.score_lift',return_value='lift') as score, \
+             patch('sort3.motion_score',return_value='motion'), patch('sort3.remote'), \
+             patch('sort3.review',return_value={'action':'stop'}) as review:
+            root=Path(tmp)
+            (root/'plan.json').write_text('{}')
+            supervise(['Pi trial: /home/pi/test1-work-runtime/rule-sort.test',*events], root,None)
+            self.assertEqual(pairs.call_count,6)
+            self.assertEqual(score.call_count,2)
+            self.assertEqual(review.call_count,4)

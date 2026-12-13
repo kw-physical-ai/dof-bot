@@ -195,6 +195,21 @@ for line in sys.stdin:
 """
 
 
+def download_pair(path, folder, name):
+    """Read the two immutable frames in one SSH round trip."""
+    if not re.fullmatch(r"[a-zA-Z0-9_]+\.jpg",name):
+        raise ValueError("Unexpected photo")
+    data = remote(f"cd {path} && stat -c %s -- ./{name} ./wrist/{name} && cat -- ./{name} ./wrist/{name}")
+    top, hand, payload = data.split(b"\n",2)
+    a,b = int(top),int(hand)
+    if min(a,b) <= 0 or max(a,b)>2_000_000 or a+b != len(payload):
+        raise ValueError("Invalid paired frame lengths")
+    jpeg(payload[:a])
+    jpeg(payload[a:])
+    (folder/name).write_bytes(payload[:a])
+    (folder/'wrist'/name).write_bytes(payload[a:])
+
+
 def worker(bundle):
     env = dict(os.environ)
     env.pop("PYTHONPATH", None)
@@ -287,6 +302,7 @@ def supervise(stream, stage, process):
     weights_path = Path(os.environ.get("BUNDLE","."))/"models/motion.json"
     weights = json.loads(weights_path.read_text()) if weights_path.is_file() else None
     events, path, release, success = [], None, None, False
+    lift_score = None
     for line in stream:
         if line.startswith("Pi trial: "):
             trial = line.strip().split()[-1]
@@ -308,6 +324,7 @@ def supervise(stream, stage, process):
         if kind == "result":
             success = (e.get("count")==3 or (plan.get("wrist_only") and e.get("wrist_only") is True))
         if kind == "acquire":
+            lift_score = None
             release = None
         if kind == "release_start":
             release = e["camera_frame"]
@@ -316,9 +333,9 @@ def supervise(stream, stage, process):
         if not path:
             raise ValueError("Missing Pi trial")
         name = e["frame"]
-        for prefix in ("","wrist/"):
-            download(path,folder,prefix+name)
+        download_pair(path,folder,name)
         if kind == "grip":
+            lift_score = None
             continue
         score = ""
         if e["phase"] == "wrist_center":
@@ -329,9 +346,17 @@ def supervise(stream, stage, process):
             if "wrist_middle" in e:
                 download(path,folder,"wrist/"+e["wrist_middle"])
         if e["phase"] == "lift":
-            score = score_lift(process,folder,events)
-            if weights:
-                score += " | " + motion_score(path,folder,events,weights)
+            # Both estimators use the first lift interval of this grasp. Always
+            # show the newest paired photos, even if only the review is repeated.
+            if lift_score is None:
+                if weights:
+                    from concurrent.futures import ThreadPoolExecutor
+                    with ThreadPoolExecutor(1) as pool:
+                        motion = pool.submit(motion_score,path,folder,events,weights)
+                        lift_score = score_lift(process,folder,events) + " | " + motion.result()
+                else:
+                    lift_score = score_lift(process,folder,events)
+            score = lift_score
         if e["phase"] == "placement":
             # Copy only the indexed contact window over the LAN.
             lo,hi = e["contact_window"]
