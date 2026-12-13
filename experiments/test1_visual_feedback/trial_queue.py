@@ -21,9 +21,13 @@ def completed_attempts(runtime):
         if acquired is None:
             preflight = next((row for row in events if row["event"] == "visual_review"
                               and row.get("phase") == "prestart"), None)
-            if preflight and finished.get("reason") == "prestart: visual review timed out":
+            declined = any(row["event"] == "visual_decision" and row.get("phase") == "prestart"
+                           and row.get("action") == "stop" for row in events)
+            expired = finished.get("reason") == "prestart: visual review timed out"
+            if preflight and (declined or expired):
                 attempts.append({"material": preflight["material"], "pixel": preflight["pickup_px"],
-                                 "outcome": "preflight_timeout", "time": log.stat().st_mtime})
+                                 "outcome": "preflight_declined" if declined else "preflight_timeout",
+                                 "time": log.stat().st_mtime})
             continue
         material = acquired["material"]
         outcome = "stopped"
@@ -63,6 +67,10 @@ def next_trial(observation, attempts, maximum=2):
         latest = max((i for i, a in enumerate(same_site)
                       if a["outcome"] in {"placed", "relocated"}), default=-1)
         since_success = same_site[latest+1:]
+        if any(a["outcome"] == "preflight_declined" and math.dist(a["pixel"], pixel) <= 8
+               for a in since_success):
+            deferred[material] = "prestart_review_declined"
+            continue
         if sum(a["outcome"] == "preflight_timeout" and math.dist(a["pixel"], pixel) <= 8
                for a in since_success) >= maximum:
             deferred[material] = "prestart_reviews_expired"
