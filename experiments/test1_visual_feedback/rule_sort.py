@@ -326,6 +326,7 @@ class RuleRunner(Runner):
             check_marker()
             _, frame = self.frame(f"{phase}_settled")
 
+        return_only = False
         for attempt in range(3):
             review = self.out / f"review-{frame}.json"
             overhead, wrist = self.frames_by_name[frame]
@@ -346,6 +347,8 @@ class RuleRunner(Runner):
 
             open_return = (phase in {"descent", "preclose"} and action == "stop"
                            and decision.get("clear_for_open_return") is True)
+            if return_only and action != "stop":
+                raise Stop(f"{phase}: the refreshed review can only authorize an open-grip return")
             if open_return or (phase in MOTION_REVIEWS and action in {"proceed", "adjust"}):
                 current, current_frame = self.frame(f"{phase}_approval_check")
                 viewed = cv2.imread(str(self.out / frame))
@@ -361,10 +364,13 @@ class RuleRunner(Runner):
                 self.log("visual_scene_check", phase=phase, frame=frame, recheck=current_frame,
                          changes=changes, checked_indices=self.frames_by_name[current_frame])
                 if any(result["changed"] for result in changes.values()):
-                    if open_return or attempt == 2:
+                    if attempt == 2:
                         raise Stop(f"{phase}: the scene changed after visual review")
                     frame = current_frame
                     context.pop("paper_lift_evidence", None)
+                    if open_return:
+                        return_only = True
+                        context["return_only"] = True
                     continue
 
             check_marker()
