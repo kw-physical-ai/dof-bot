@@ -174,3 +174,20 @@ After confirmed lift and retention, the standard transfer uses joint targets in 
 The external neck route for rim (335, 276) requires the reviewed fit and camera setup. The two body patches track motion during approach. Do not translate these joint targets to a new layout. A separate paper retry reached blue at 174.4 s on its own clock. Neither recording qualifies as a three-item timed run.
 
 At the reviewed vinyl knot (116, 390), the wrist rotates only for observation and returns before descent. The two observations yielded 828 and 563 changed pixels. These measure motion, not independent visibility of both fingertips. The bottle obscured the wrist view and the operator stopped before descent. Exclude this trial from lift labels.
+
+### Left PET observation at raised wrist height (82RYoI)
+
+A supervised diagnostic uses a staged plastic-only plan with
+`review_wrist_center`, `wrist_only` and `trace_left_view` set to true.
+The extra trace is disabled by default. It is limited to the measured rim
+at (69, 368.5) px and the surveyed XY (140.56, 156.19) mm. Do not reuse
+these coordinates for a new placement. The wrist-only branch never closes.
+
+One paired correction moved the wrist rim from (281, 198.5) to (322, 242.5)
+against (319.5, 239.5). Wrist and overhead yaw differed by 0.075 degrees.
+During the 15 open approach stops the two overhead body patches shifted
+by at most 2.24 px. The wrist rim was clipped by stop 8 and absent by
+stop 11. These are sampled waypoints, not continuous frame indices.
+The reverse path ended at [89,150,0,0,90,30]. This is an observation
+trial only. The high view establishes bearing but cannot verify both
+fingertips at contact. Keep the grasp calibration and closure checks.

@@ -64,5 +64,15 @@ class WristBoundaryTests(TestCase):
                     reviewed_pickup_xy={"plastic":[140.56,156.19]}, pads={"green":[22,390]})
         with patch("rule_sort.verify_pad"), patch("rule_sort.same_patch",return_value=True):
             rule_sort.execute(Mock(deadline=float("inf")), runner, None, ["plastic"], spec)
-        runner.wrist_observation.assert_called_once_with([69,368],[140.56,156.19],None,observation_only=True)
+        runner.wrist_observation.assert_called_once_with([69,368],[140.56,156.19],None,observation_only=True,trace_left=False)
         runner.grasp.assert_not_called()
+
+    def test_left_trace_rejects_unregistered_scene_or_closed_jaw(self):
+        from unittest.mock import Mock
+        from rule_sort import RuleRunner, Stop
+        runner = Mock(jaw_authorized=False)
+        for x, jaw in ((75,30),(69,45)):
+            with self.assertRaises(Stop):
+                RuleRunner.trace_left_hover(runner, [x,368], [140.56,156.19],
+                                            [126,138,0,0,90,jaw], None)
+        runner.goto.assert_not_called()

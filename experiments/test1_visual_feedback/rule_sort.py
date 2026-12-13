@@ -413,7 +413,49 @@ class RuleRunner(Runner):
                 self.return_open_grip()
             return {**decision, "reviewed_frame": frame}
 
-    def wrist_observation(self, pixel, xy, reference, *, observation_only=False):
+    def trace_left_hover(self, pixel, xy, measured, baseline):
+        """One surveyed standing bottle. Open jaws only, ending above the neck."""
+        if (math.dist(pixel, [69,368.5]) > 1 or math.dist(xy, [140.56,156.19]) > .1
+                or abs(measured[0]-126)>1 or not 133<=measured[1]<=138
+                or max(map(abs, measured[2:4]))>2 or abs(measured[4]-89)>1
+                or not 28<=measured[5]<=32 or self.jaw_authorized):
+            raise Stop("Outside the surveyed left observation")
+        goal = [139,94,26,22,131,30]
+        path = np.rint(np.linspace(measured, goal, 16)[1:]).astype(int).tolist()
+        if min(map(self.finger_gap, path)) < 88:
+            raise Stop("Low observation path")
+        def gray(image):
+            return cv2.GaussianBlur(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY), (5,5), 0)
+        ref = gray(baseline)
+        for index, target in enumerate(path):
+            if index in (0, 10):
+                _, frame = self.frame("open_view")
+                review = self.visual_gate("descent", frame, material="plastic",
+                                          measured=self.rig.read(), proposed=goal, observation_only=True)
+                if review["action"] != "proceed":
+                    raise Stop("Open observation declined")
+            actual = self.goto(target, min_gap=88, chunk=3, tag="open_view")
+            time.sleep(.25)
+            photo, frame = self.frame("left_trace")
+            current = gray(photo)
+            shifts = []
+            for x,y in ((145,357),(148,386)):
+                patch = ref[y-10:y+11,x-10:x+11]
+                region = current[y-24:y+25,x-24:x+25]
+                _, score, _, (u,v) = cv2.minMaxLoc(cv2.matchTemplate(region, patch, cv2.TM_CCOEFF_NORMED))
+                shifts.append([u-14,v-14,round(score,4)])
+            self.log("left_trace", frame=frame, measured=actual, shifts=shifts)
+            if (not self.open_trace or actual[5]>32 or self.finger_gap(actual)<88
+                    or any(s<.88 or math.hypot(x,y)>=3 for x,y,s in shifts)
+                    or math.dist(shifts[0][:2],shifts[1][:2])>2):
+                raise Stop("Open observation lost tracking")
+        _, frame = self.frame("hover_end")
+        review = self.visual_gate("descent", frame, material="plastic", measured=self.rig.read(),
+                                  observation_only=True, next_motion="reverse_open_path")
+        if review["action"] != "proceed":
+            raise Stop("End of open observation")
+
+    def wrist_observation(self, pixel, xy, reference, *, observation_only=False, trace_left=False):
         """Supervised observation only. Do not equate the optical axis with the jaw axis."""
         q = self.rig.read()
         if max(abs(a-b) for a, b in zip(q, HOME)) > 3 or q[5] > 32:
@@ -450,6 +492,8 @@ class RuleRunner(Runner):
                 observed_yaw = measured[0] + (error[0]-.9*error[1]/14)/21 + 12.2
                 self.log("wrist_centered", frame=second, center=center, measured=measured,
                          wrist_yaw_deg=observed_yaw, overhead_yaw_deg=angle, observed_offset_deg=angle-measured[0])
+                if trace_left and observation_only and abs(observed_yaw-angle) <= 1.5:
+                    self.trace_left_hover(pixel, xy, measured, current)
                 self.return_open_grip()
                 self.open_trace = [self.rig.read()]
                 if abs(observed_yaw-angle) > 1.5:
@@ -1392,7 +1436,8 @@ def execute(args, runner, reference, selected, spec):
             raise Stop(f"{name}: the pickup scene or destination moved")
         if name == "plastic" and spec.get("review_wrist_center") is True:
             runner.wrist_observation(pixel, spec["reviewed_pickup_xy"][name], reference,
-                                     observation_only=spec.get("wrist_only") is True)
+                                     observation_only=spec.get("wrist_only") is True,
+                                     trace_left=spec.get("trace_left_view") is True)
             if spec.get("wrist_only") is True:
                 runner.log("result", count=0, placed=[], wrist_only=True)
                 return
