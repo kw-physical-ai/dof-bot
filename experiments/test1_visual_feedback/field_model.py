@@ -17,11 +17,15 @@ def load(path):
     return json.loads(path.read_text())
 
 
-def features(arm, camera, events, grip_file, lift_file, wrist):
+def features(arm, camera, events, grip_file, lift_file, wrist, *, final_pose=False):
     index, = [i for i, e in enumerate(events) if e["event"] == "grip" and e["frame"] == grip_file.name]
     grip = events[index]
     tag = grip["material"] + "_lift"
-    lift = next(e for e in events[index+1:] if e["event"] == "moved" and e.get("tag") == tag)
+    if final_pose:
+        from learning.lift_crops import last_lift_pose
+        lift = last_lift_pose(events[index+1:], grip["material"])
+    else:
+        lift = next(e for e in events[index+1:] if e["event"] == "moved" and e.get("tag") == tag)
     def patch(path, q):
         gray = cv2.imread(str(path), 0)
         if gray is None or gray.shape != (480, 640):
