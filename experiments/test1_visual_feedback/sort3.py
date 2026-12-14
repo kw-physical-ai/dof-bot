@@ -269,6 +269,11 @@ def _supervise(stream, stage, process):
         with (folder/"log.jsonl").open("a") as out:
             print(line.strip(),file=out)
         kind = e["event"]
+        if kind in ("demo_start","demo_complete"):
+            label={"paper":"종이 → 파랑","vinyl":"비닐 → 빨강","plastic":"페트병 → 초록"}[e["material"]]
+            print("단계 · 빈 집게 동작 시연",label,"진행" if kind=="demo_start" else "완료",flush=True)
+        if kind=="result" and e.get("demonstrated"):
+            print("단계 · 실제 이송",e["count"],"건 · 빈 집게 시연",len(e["demonstrated"]),"건",flush=True)
         if kind=="stopped":
             print("동작 중단 · "+str(e.get("reason",""))[:150],flush=True)
         if kind in ("stopped","result","transfer_complete","acquire","release_start"):
@@ -390,7 +395,7 @@ def _supervise(stream, stage, process):
         if not cycle_active():
             raise RuntimeError("웹 실행이 취소되었거나 실시간 화면 연결이 끊겼습니다.")
         phase = e["phase"]
-        label = {"home":"기본 자세 복귀","prestart":"작업 시작","descent":"하강",
+        label = {"demo":"빈 집게 시연 준비","home":"기본 자세 복귀","prestart":"작업 시작","descent":"하강",
                  "wrist_center":"병목 정렬","preclose":"집기","wide_close":"병목 닫기",
                  "lift":"들림","carry":"이송","before_release":"놓기","placement":"도착"}.get(phase,phase)
         material = {"paper":"종이","vinyl":"비닐","plastic":"페트병"}.get(e.get("material"),"")
@@ -414,7 +419,11 @@ def _supervise(stream, stage, process):
                 print(f"단계 · {material} {label} · 두 카메라 재촬영 {attempt+1}/3",flush=True)
             else:
                 answer = dict(action="stop",reason=reason)
-                print("단계 · 자동 정지 ·",reason,info.get("message",score)[:130],flush=True)
+                if (plan.get("sort3_model")=="57" and phase in ("descent","preclose")
+                        and 27<=e["measured"][5]<=42):
+                    print("단계 · 집기 보류 · 빈 집게 시연 경로 확인",flush=True)
+                else:
+                    print("단계 · 자동 정지 ·",reason,info.get("message",score)[:130],flush=True)
         else:
             detail="자동 판정"
             if "center_error_mm" in answer:
@@ -536,7 +545,7 @@ def run_locked(mode,settings,lock):
     shift=session_shift()
     print("상부 카메라 기준점 보정(px)",shift)
     pickup_name=settings.get("pickup_bank","sorter49.npz")
-    if pickup_name not in ("sorter49.npz","pickups74.npz","pickups76.npz","pickups77.npz","pickups78.npz","pickups79.npz","pickups80.npz","pickups81.npz","pickups82.npz","pickups83.npz","pickups84.npz","pickups85.npz","pickups86.npz"):
+    if pickup_name not in ("sorter49.npz","pickups74.npz","pickups76.npz","pickups77.npz","pickups78.npz","pickups79.npz","pickups80.npz","pickups81.npz","pickups82.npz","pickups83.npz","pickups84.npz","pickups85.npz","pickups86.npz","pickups87.npz"):
         sys.exit("알 수 없는 집기 모델입니다.")
     if mode=="preview" or (issues and camera and stopped and mode in ("check","run")):
         from preview73 import capture

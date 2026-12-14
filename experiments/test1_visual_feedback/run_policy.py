@@ -129,6 +129,12 @@ def assess(events,folder,plan,prediction):
     gray(folder/'wrist'/e['frame'])
     def passed(reason,**fields):
         return dict(action='proceed', reason='One cycle: '+reason, **fields)
+    if phase=="demo":
+        if (plan.get("sort3_model")=="57" and name in plan["routes"][0]["order"]
+                and (27<=e["measured"][5]<=42 or e.get("missed") and 173<=e["measured"][5]<=177)
+                and e["material"] in plan["objects"]):
+            return passed("empty demonstration only")
+        return None
     if phase=='home':
         if (plan['routes'][0]['order']==['home'] and len(plan['start_joints'])==len(e['measured'])==6
                 and max(abs(a-b) for a,b in zip(plan['start_joints'][:5],e['measured'][:5]))<=2
@@ -207,6 +213,15 @@ def assess(events,folder,plan,prediction):
                 return passed('stable texture with opposing dark edges',texture_delta=shift,local_tips=local)
         return None
     if phase=='lift':
+        grip=latest("grip")
+        if (plan.get("sort3_model")=="57" and prediction and prediction.get("frame")==e["frame"]
+                and prediction.get("material")==name and prediction.get("wrist_used")
+                and prediction.get("verdict")=="miss" and prediction["score"]<0 and prediction["shared_score"]<0
+                and not e.get("jaw_resistance",True) and grip["commanded"]==175 and grip["measured"][5]>=173
+                and not grip.get("resisted_on_first_contact",True)
+                and (e.get("paper_lift_evidence",{}).get("stop_before_carry")
+                     or prediction.get("flow_tracks",0)>=8 and prediction["flow_score"]<=-.15)):
+            return dict(action="stop",lift_outcome="missed",reason="verified empty jaw")
         if e.get('capture_attempt',1)>1:
             grip=latest('grip')
             pose=e.get('lift_recheck')

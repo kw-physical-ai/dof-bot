@@ -26,8 +26,8 @@ from test1_scene import destinations
 
 GRIP = {"paper": 117, "vinyl": 160, "plastic": 124}
 BOTTLE_EXTERIOR_WRIST = 65
-MOTION_REVIEWS = {"home", "wrist_center", "prestart", "descent", "preclose", "wide_close", "lift", "carry", "before_release"}
-SETTLED_MOTION_REVIEWS = {"descent", "preclose", "carry", "before_release"}
+MOTION_REVIEWS = {"demo", "home", "wrist_center", "prestart", "descent", "preclose", "wide_close", "lift", "carry", "before_release"}
+SETTLED_MOTION_REVIEWS = {"demo", "descent", "preclose", "carry", "before_release"}
 
 
 # Joints 1–5 target the surveyed pads. Joint 6 retains the grasp command until release.
@@ -376,7 +376,7 @@ class RuleRunner(Runner):
 
         if phase in SETTLED_MOTION_REVIEWS:
             # Keep the immediate frame in the recording, and review the pair after servo settling.
-            if phase in {"carry", "before_release"}:
+            if phase in {"demo", "carry", "before_release"}:
                 # Let a swinging load settle before sending the pair to the Mac.
                 # The independent post-review check below is still mandatory.
                 time.sleep(.65)
@@ -453,7 +453,7 @@ class RuleRunner(Runner):
                 current_wrist = cv2.imread(str(self.wrist.out / current_frame))
                 if any(image is None for image in (viewed, viewed_wrist, current_wrist)):
                     raise Stop(f"{phase}: the paired review images could not be read")
-                changes = {"overhead": review_scene_delta(viewed, current, overhead=phase in ("descent","preclose")),
+                changes = {"overhead": review_scene_delta(viewed, current, overhead=True),
                            "wrist": review_scene_delta(viewed_wrist, current_wrist)}
                 check_marker()
                 if time.monotonic() >= self.deadline:
@@ -464,7 +464,7 @@ class RuleRunner(Runner):
                     if attempt == 2:
                         raise Stop(f"{phase}: the scene changed after visual review")
                     if phase == "wrist_center":
-                        raise Stop("Wrist scene changed during alignment review")
+                        raise Stop("병목 정렬 중 카메라 영상 변화")
                     frame = current_frame
                     if phase == "lift":
                         context["lift_recheck"] = self.rig.read()
@@ -1798,10 +1798,79 @@ def surveyed_neck_trial(runner, pickup, fit=None):
     return rig.read(), grip, lift, resistance
 
 
+def empty_demo(runner, name, spec, reference, reason):
+    """Show the destination with empty jaws, never issue a placement receipt."""
+    q=runner.rig.read()
+    if STOP.exists() or runner.sort3_model!="57" or time.monotonic()>=runner.deadline:
+        raise Stop("Demo unavailable")
+    missed=reason=="verified_miss" and runner.jaw_authorized and 173<=q[5]<=177
+    if not missed and (not 27<=q[5]<=42 or runner.jaw_authorized):
+        raise Stop("Demo requires an empty open jaw")
+    before,frame=runner.frame("demo_check")
+    verify_pad(reference,before,COLORS[name],spec["pads"][COLORS[name]])
+    answer=runner.visual_gate("demo",frame,material=name,measured=q,missed=missed)
+    if answer["action"]!="proceed":
+        raise Stop("Demo view changed")
+    runner.log("demo_start",material=name,reason=reason)
+    runner.pitch=None
+    runner.visual_shift=None
+    runner.open_trace=None
+    def guard():
+        if STOP.exists() or time.monotonic()>=runner.deadline:
+            raise Stop("Demo interrupted")
+        check_board_offsets(board_offsets(before,runner.stream.fresh()[0]))
+    def move(target):
+        guard()
+        start=runner.rig.read()
+        span=max(abs(a-b) for a,b in zip(start,target))
+        for v in np.linspace(start,target,span+2):
+            if runner.finger_gap(v)<60 or runner.arm.measure(v)["lowest_finger_mm"]<135:
+                raise Stop("Demo path below elevated corridor")
+        if max(abs(a-b) for a,b in zip(start[:5],target[:5]))<=2 and abs(start[5]-target[5])>10:
+            actual=runner.write([*start[:5],target[5]],650)
+        else:
+            actual=runner.goto(target,min_gap=60,chunk=6,tag="demo_move")
+        if max(abs(a-b) for a,b in zip(actual,target))>3:
+            raise Stop("Demo feedback differs")
+    if missed:
+        guard()
+        if min(runner.finger_gap([*q[:5],j]) for j in range(30,q[5]+1))<60:
+            raise Stop("Demo jaw stroke is too low")
+        q=runner.write([*q[:5],30],950)
+        if not 27<=q[5]<=33:
+            raise Stop("Demo opening not verified")
+        runner.jaw_authorized=False
+    lift,path=open_return_plan(runner,q)
+    for target in lift+path:
+        guard()
+        measured=runner.write(target,330)
+        if max(abs(a-b) for a,b in zip(measured,target))>3 or runner.finger_gap(measured)<18:
+            raise Stop("Demo retreat feedback differs")
+    yaw=placement_poses(name,95,blue_right=spec.get("blue_right") is True)[0][0]
+    folded=[yaw,*HOME[1:5],95]
+    move([*HOME[:5],95])
+    move(folded)
+    destination=placement_poses(name,95,blue_right=spec.get("blue_right") is True)[0]
+    # Stop the gesture above other objects, with room for the opening stroke.
+    for alpha in (.82,.76,.70,.64,.58,.52,.46):
+        point=np.rint(np.add(folded,alpha*np.subtract(destination,folded))).astype(int).tolist()
+        if all(runner.finger_gap(q)>=65 and runner.arm.measure(q)["lowest_finger_mm"]>=150
+               for jaw in (30,95) for q in np.linspace([*folded[:5],jaw],[*point[:5],jaw],36)):
+            break
+    else:
+        raise Stop("No elevated demo route")
+    move(point)
+    move([*point[:5],30])
+    move([*folded[:5],30])
+    move(HOME)
+    runner.log("demo_complete",material=name,placed=False,color=COLORS[name])
+
+
 def execute(args, runner, reference, selected, spec):
     if spec.get("resume_vinyl_release") is True:
         return resume_vinyl_release(runner, spec, reference)
     finished = []
+    demos = []
     contacts = {}
     for name in selected:
         if time.monotonic() >= args.deadline:
@@ -1810,7 +1879,7 @@ def execute(args, runner, reference, selected, spec):
         pad_key = COLORS[name]
         if len(selected) > 1:
             runner.stream.track_regions(pixel, spec["pads"][pad_key])
-            if finished:
+            if finished or demos:
                 current = runner.rig.read()
                 if max(abs(a-b) for a, b in zip(current, HOME)) > 3 or STOP.exists():
                     raise Stop("The previous transfer did not finish at the expected home pose")
@@ -1844,14 +1913,26 @@ def execute(args, runner, reference, selected, spec):
             surveyed_neck_trial(runner, pixel)
             raise Stop("Observation cannot start a transfer")
         else:
-            elevated, grip, lift, held = runner.grasp(name, pixel, spec.get("reviewed_pickup_xy", {}).get(name))
+            try:
+                elevated, grip, lift, held = runner.grasp(name, pixel, spec.get("reviewed_pickup_xy", {}).get(name))
+            except Stop as exc:
+                eligible={"No nearby paper pose retains closing clearance",
+                          f"{name}: the approach was not visually verified",
+                          "Mid-descent alignment not verified",
+                          f"{name}: fingers and object were not aligned"}
+                if (runner.sort3_model!="57" or str(exc) not in eligible or "host_capture" not in spec
+                        or "relocation" in spec or runner.jaw_authorized or STOP.exists()):
+                    raise
+                empty_demo(runner,name,spec,reference,str(exc))
+                demos.append(name)
+                continue
         context = {}
         if name == "paper":
             evidence = paper_lift_evidence(before, cv2.imread(str(runner.out / lift)),
                                            pixel, held, grip, elevated[5])
             context["paper_lift_evidence"] = evidence
             runner.log("paper_lift_evidence", material=name, frame=lift, **evidence)
-            if evidence["stop_before_carry"]:
+            if evidence["stop_before_carry"] and runner.sort3_model!="57":
                 runner.log("carry_guard", material=name, frame=lift,
                            reason="Paper visible at pickup with an empty elevated jaw")
                 runner.home("paper_empty_grip")
@@ -1863,6 +1944,11 @@ def execute(args, runner, reference, selected, spec):
                        False if review.get("lift_outcome") == "missed" else None),
                    jaw_resistance=bool(held), reason=review.get("reason"))
         if review["action"] != "proceed":
+            if (review.get("lift_outcome")=="missed" and not held and grip==175
+                    and "host_capture" in spec and "relocation" not in spec and runner.sort3_model=="57"):
+                empty_demo(runner,name,spec,reference,"verified_miss")
+                demos.append(name)
+                continue
             raise Stop(f"{name}: stopped at lift review")
         runner.pitch = None
         if "relocation" in spec:
@@ -1950,7 +2036,7 @@ def execute(args, runner, reference, selected, spec):
     timing = {}
     if set(contacts) == set(COLORS) and None not in contacts.values():
         timing = dict(first_contact_seconds=contacts, within_180_seconds=max(contacts.values()) <= 180)
-    runner.log("result", placed=finished, count=len(finished), **timing)
+    runner.log("result", placed=finished, count=len(finished), demonstrated=demos, **timing)
 
 
 def home_steps(q, gap, *, chunk=5):
