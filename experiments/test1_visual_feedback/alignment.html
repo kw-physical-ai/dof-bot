@@ -1,0 +1,101 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>DOFBOT Alignment · 상부 카메라 정렬</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f5f7;color:#182b35;font:15px -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",sans-serif;letter-spacing:-.02em}
+header{display:flex;align-items:center;gap:16px;padding:18px 3.5vw;border-bottom:1px solid #d8dfe3;background:white}
+b.logo{font-size:17px;letter-spacing:.06em;border-right:1px solid #ccd5db;padding-right:17px}h1{font-size:19px;margin:0}#status{margin-left:auto;font-size:14px;font-weight:600;color:#855214}
+#status.live{color:#006e58}#status:before{content:"";display:inline-block;background:currentColor;width:8px;height:8px;border-radius:50%;margin-right:7px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 345px;gap:24px;max-width:1490px;margin:24px auto;padding:0 3.5vw;align-items:start}
+figure{margin:0;background:#12222c;color:white;border-radius:14px;overflow:hidden}
+#view{width:100%;aspect-ratio:4/3;position:relative;overflow:hidden;margin:auto;max-width:calc((100vh - 215px)*1.3333);background:#152631}
+#view img,canvas{position:absolute;width:100%;height:100%;left:0;top:0}#ref{opacity:.45;filter:blur(1.5px)}#notice{position:absolute;inset:0;display:grid;place-items:center;background:#081d2bb0;font-size:18px;text-align:center}#notice:empty{display:none}
+.bar{padding:13px 17px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+button{font:inherit;font-weight:600;cursor:pointer;border:0;border-radius:7px;padding:8px 12px;background:#e9eff2;color:#213441}button:hover{filter:brightness(.94)}
+nav{display:flex;gap:3px}nav button{background:transparent;color:#c8d5dd;font-size:14px}nav button.on{background:#eff6fa;color:#142630}
+#pause{background:#29424e;color:white;font-size:14px}#pause.paused{background:#a6ebd7;color:#083f35}
+figcaption{font-size:13px;color:#ced9df}.key{display:flex;gap:18px}.key i{display:inline-block;width:12px;height:12px;margin-right:6px;vertical-align:-1px;border:2px solid #ffe258;border-radius:50%}.key i.now{border:0;border-radius:0;background:#24e4ed;clip-path:polygon(38% 0,62% 0,62% 38%,100% 38%,100% 62%,62% 62%,62% 100%,38% 100%,38% 62%,0 62%,0 38%,38% 38%)}
+aside{background:#fff;border:1px solid #dce4e8;border-radius:14px;padding:22px}h2{font-size:17px;margin:0 0 12px}p{margin:6px 0 12px;line-height:1.55;font-size:14px;color:#526574;word-break:keep-all}
+#guide{font-size:23px;font-weight:700;line-height:1.45;letter-spacing:-.04em;color:#006b59;word-break:keep-all}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}td,th{padding:11px 0;border-bottom:1px solid #e6ecef;text-align:right}td:first-child,th:first-child{text-align:left}
+th{font-size:12px;color:#596c78;font-weight:500}td i{display:inline-block;width:10px;height:10px;margin-right:7px;border-radius:3px}
+#detail{font-size:13px;min-height:39px;margin:12px 0 20px}
+.controls{border-top:1px solid #dce4e8;padding-top:17px}label,.row{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:14px;font-weight:500}
+input{accent-color:#007967}input[type=range]{width:100%;margin:12px 0 17px}input[type=checkbox]{width:17px;height:17px;margin:0}
+output{font-variant-numeric:tabular-nums;color:#006b59;font-weight:600}.row button{font-size:13px}.help{font-size:13px;line-height:1.6;color:#536876;margin:13px 2px}
+@media(max-width:900px){main{grid-template-columns:1fr;margin:12px auto;gap:12px}#view{max-width:none}header{gap:8px;flex-wrap:wrap}h1{font-size:16px}.bar{padding:9px}nav button,#pause{font-size:12px;padding:7px}aside{padding:16px}.help{margin:7px 0}b.logo{font-size:14px;padding-right:8px}}
+</style></head><body>
+<header><b class="logo">DOFBOT</b><h1>상부 카메라 정렬</h1><span id="status">연결 중</span></header>
+<main><section><figure>
+<div class="bar"><nav><button class="on" data-mode="mix">겹쳐 보기</button><button data-mode="live">현재</button><button data-mode="ref">기준</button><button data-mode="diff">차이</button></nav><button id="pause">촬영 중지</button></div>
+<div id="view"><img id="live" alt=""><img id="ref" src="/reference.jpg" alt="DOFBOT-73 기준 영상"><canvas width="640" height="480" id="marks"></canvas><div id="notice">Pi에서 첫 영상을 받는 중</div></div>
+<figcaption class="bar"><div class="key"><span><i></i>기준 중심</span><span><i class="now"></i>현재 중심</span></div><span id="clock">640 × 480</span></figcaption>
+</figure><div class="help">DOFBOT-73 작업판 기준 영상과 비교합니다. 물체 위치는 달라도 됩니다. 분류 전에는 촬영을 중지하고 3초 뒤 실행하세요.</div></section>
+<aside><h2>화면 속 작업판 이동 방향</h2><div id="guide">측정 대기</div><p>상부 카메라를 조절해 하늘색 십자가를 노란 원 안으로 옮기세요.</p>
+<table><thead><tr><th>색종이</th><th>가로 (px)</th><th>세로 (px)</th><th>오차 (px)</th></tr></thead><tbody id="rows"></tbody></table>
+<p id="detail">세 색종이 모서리의 오차가 각각 4px 미만으로 10프레임 유지되면 정렬로 표시합니다.</p>
+<div class="controls"><h2>겹침 조절</h2>
+<label for="alpha">기준 영상 비율<output id="ratio"></output></label><input type="range" min="0" max="100" value="45" id="alpha">
+<label for="blur">기준 영상 흐림<output id="blurval"></output></label><input type="range" min="0" max="8" step=".5" value="1.5" id="blur">
+<div class="row"><label><input type="checkbox" checked id="show">기준점 표시</label><button id="reset">초기화</button></div></div>
+</aside></main>
+<script>
+const $=id=>document.getElementById(id),ctx=$('marks').getContext('2d'), labels={blue:['파랑','#2859c5'],red:['빨강','#da4539'],green:['초록','#5a9e3c']};
+let mode='mix',last=null,paused=false,seq=-1,fresh=0,epoch=0;
+function style(){
+ const r=$('ref'),a=+$('alpha').value,b=+$('blur').value;
+ $('ratio').value=a+'%';$('blurval').value=b+' px';
+ r.style.opacity=mode==='ref'||mode==='diff'?1:mode==='live'?0:a/100;
+ r.style.filter=mode==='mix'?'blur('+b+'px)':'none';
+ r.style.mixBlendMode=mode==='diff'?'difference':'normal';
+ document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x.dataset.mode===mode));
+ draw()
+}
+function draw(){
+ ctx.clearRect(0,0,640,480);if(!last||!$('show').checked)return;
+ ctx.lineWidth=2;ctx.shadowBlur=3;ctx.shadowColor='#000';
+ for(const v of Object.values(last.pads)){
+ const [x,y]=v.target;
+ if(mode!=='live'){ctx.strokeStyle='#ffe258';ctx.beginPath();ctx.arc(x,y,10,0,2*Math.PI);ctx.stroke()}
+ if(!v.current||mode==='ref')continue;
+ const [u,w]=v.current;ctx.strokeStyle='#24e4ed';ctx.beginPath();ctx.moveTo(u-10,w);ctx.lineTo(u+10,w);ctx.moveTo(u,w-10);ctx.lineTo(u,w+10);ctx.stroke();
+ if(mode==='mix'){ctx.setLineDash([4,4]);ctx.beginPath();ctx.moveTo(u,w);ctx.lineTo(x,y);ctx.stroke();ctx.setLineDash([])}
+ }}
+const dir=(n,axis)=>!n?'0':(axis?(n>0?'↓':'↑'):(n>0?'→':'←'))+' '+Math.abs(n);
+function read(){
+ const arr=[],missing=[];let html='';
+ for(const [k,[name,color]] of Object.entries(labels)){
+ let v=last?.pads[k],d=v?.delta;
+ html+='<tr><td><i style="background:'+color+'"></i>'+name+'</td>';
+ if(d){arr.push(d);html+='<td>'+dir(d[0],0)+'</td><td>'+dir(d[1],1)+'</td><td>'+(v.precise?'':'≈')+Math.hypot(...d).toFixed(1)+'</td>'}
+ else{missing.push(name);html+='<td colspan="3">'+(last?'미검출':'–')+'</td>'}
+ html+='</tr>'}
+ $('rows').innerHTML=html;
+ if(!last){$('guide').textContent='측정 대기';return}
+ const avg=i=>Math.round(arr.reduce((s,d)=>s+d[i],0)/arr.length);
+ const a=avg(0),b=avg(1),how=[a?(a>0?'오른쪽 ':'왼쪽 ')+Math.abs(a)+'px':'',b?(b>0?'아래 ':'위 ')+Math.abs(b)+'px':''].filter(Boolean);
+ $('guide').textContent=last.stable>=10?'세 기준점 정렬 완료':last.stable?'정렬 유지 중 '+last.stable+'/10':arr.length<2?'색종이 위치 확인':how.join(', ')||'각 색종이의 오차 확인';
+ $('detail').textContent=(missing.length?missing.join(', ')+' 색종이가 보이도록 조정하세요. ':'')+'≈는 중심 기준 추정치입니다. 세 모서리 오차가 각각 4px 미만으로 10프레임 유지되면 정렬 완료입니다.'
+}
+function idle(msg){$('status').textContent=paused?'촬영 중지':'영상 대기';$('status').className='';$('notice').textContent=msg;last=null;$('detail').textContent='현재 오차를 측정하지 않습니다.';draw();read()}
+async function loop(){
+ if(!paused&&!document.hidden){
+ const ticket=epoch;
+ try{let res=await fetch('/frame',{signal:AbortSignal.timeout(2000)});let data=await res.json();
+ if(ticket===epoch){
+ if(data.message)idle(data.message);
+ else if(data.seq!==seq||!last){
+ const url='data:image/jpeg;base64,'+data.jpeg,im=new Image();im.src=url;await im.decode();
+ if(ticket===epoch){$('live').src=url;last=data;seq=data.seq;fresh=Date.now();$('notice').textContent='';$('status').textContent='실시간 영상';$('status').className='live';$('clock').textContent='640 × 480　'+new Date().toLocaleTimeString('ko-KR',{hour12:false});read();draw()}
+ }else if(Date.now()-fresh>1500)idle('영상 지연 중')
+ }}catch(e){if(ticket===epoch)idle('연결 재시도 중')}
+ }
+ setTimeout(loop,95)
+}
+document.querySelectorAll('nav button').forEach(x=>x.onclick=()=>{mode=x.dataset.mode;style()});
+$('alpha').oninput=$('blur').oninput=()=>{mode='mix';style()};
+$('show').onchange=draw;
+$('reset').onclick=()=>{mode='mix';$('alpha').value=45;$('blur').value=1.5;$('show').checked=true;style()};
+$('pause').onclick=()=>{paused=!paused;epoch++;$('pause').textContent=paused?'촬영 재개':'촬영 중지';$('pause').classList.toggle('paused',paused);idle(paused?'촬영을 중지했습니다':'다시 연결 중')};
+document.onvisibilitychange=()=>{epoch++;if(!paused)idle('카메라 연결 대기')};
+style();read();loop()
+</script></body></html>
