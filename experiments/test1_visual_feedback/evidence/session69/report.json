@@ -1,0 +1,76 @@
+{
+  "dark_pixels": [
+    1284,
+    938
+  ],
+  "common": 528,
+  "agreement": {
+    "paper": null,
+    "vinyl": null,
+    "plastic": [
+      69.25,
+      304.75
+    ]
+  },
+  "observations": [
+    {
+      "paper": {
+        "pixel": [
+          212,
+          436
+        ],
+        "score": 0.525,
+        "margin": 0.032,
+        "status": "unconfirmed"
+      },
+      "vinyl": {
+        "pixel": [
+          108,
+          280
+        ],
+        "score": 0.685,
+        "margin": 0.061,
+        "status": "unconfirmed"
+      },
+      "plastic": {
+        "pixel": [
+          69.5,
+          304.5
+        ],
+        "score": 0.928,
+        "margin": 0.334,
+        "status": "candidate"
+      }
+    },
+    {
+      "paper": {
+        "pixel": [
+          196,
+          436
+        ],
+        "score": 0.471,
+        "margin": 0.038,
+        "status": "unconfirmed"
+      },
+      "vinyl": {
+        "pixel": [
+          110,
+          278
+        ],
+        "score": 0.685,
+        "margin": 0.107,
+        "status": "unconfirmed"
+      },
+      "plastic": {
+        "pixel": [
+          69.0,
+          305.0
+        ],
+        "score": 0.928,
+        "margin": 0.314,
+        "status": "candidate"
+      }
+    }
+  ],
+  "motion_enabled": false
+}
