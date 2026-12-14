@@ -86,7 +86,7 @@ def empty_after_miss(folder, e, gray):
     return True
 
 
-def paper_center(camera, event, alignment, tips, segment, decision):
+def jaw_center(camera, event, alignment, tips, segment, decision):
     from local_jaws import centers
     from test1_metric_plan import camera_point
     from test1_auto import project
@@ -111,7 +111,7 @@ def paper_center(camera, event, alignment, tips, segment, decision):
         return decision
     if any(r["event"]=="visual_target" for r in segment):
         return None
-    return dict(action="adjust",reason="paper center offset",center_error_mm=round(distance,2),
+    return dict(action="adjust",reason="jaw center offset",center_error_mm=round(distance,2),
                 fingers=src.tolist(),pickup=np.asarray(dst).tolist())
 
 
@@ -177,8 +177,8 @@ def assess(events,folder,plan,prediction):
             if clip:
                 decision=passed('both jaw patches tracked through descent',texture_delta=shift,trajectory=clip,
                               local_tips=[dict(xy=np.rint(pt).astype(int).tolist()) for pt in clip['xy']])
-                if phase=='preclose' and name=='paper':
-                    return paper_center(plan['camera_override'],e,alignment,clip['xy'],segment,decision)
+                if phase=="preclose" and (name=="paper" or plan.get("sort3_model")=="57"):
+                    return jaw_center(plan['camera_override'],e,alignment,clip['xy'],segment,decision)
                 return decision
         if phase=='preclose' and name in ('paper','vinyl'):
             from local_jaws import follow_to_close
@@ -186,8 +186,8 @@ def assess(events,folder,plan,prediction):
             if tracked:
                 decision=passed('two jaw patches followed through descent with stable target',
                               texture_delta=shift,local_tips=tracked)
-                if name=='paper':
-                    return paper_center(plan['camera_override'],e,alignment,[t['xy'] for t in tracked],segment,decision)
+                if name=="paper" or plan.get("sort3_model")=="57":
+                    return jaw_center(plan['camera_override'],e,alignment,[t['xy'] for t in tracked],segment,decision)
                 return decision
         if not alignment['aligned']:
             from local_jaws import track

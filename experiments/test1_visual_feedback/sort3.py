@@ -288,7 +288,7 @@ def _supervise(stream, stage, process):
             if kind == "acquire" and path:
                 try:
                     download(path, folder, e["frame"])
-                    approach_view.seed(field,trial,e,(folder/e["frame"]).read_bytes(),plan.get("camera_override"))
+                    approach_view.seed(field,trial,dict(e,profile=plan.get("sort3_model")),(folder/e["frame"]).read_bytes(),plan.get("camera_override"))
                 except (OSError, ValueError, sp.SubprocessError, cv2.error) as exc:
                     print("Pickup overlay unavailable:",type(exc).__name__,flush=True)
         if kind == "acquire":

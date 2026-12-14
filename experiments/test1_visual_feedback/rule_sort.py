@@ -743,9 +743,9 @@ class RuleRunner(Runner):
         original_tip_height = auto.CLOSED_TIP_MM
         original_seeds = GRASP_HISTORY[name]
         if name == "paper":
-            auto.CLOSED_TIP_MM = 12
+            auto.CLOSED_TIP_MM = 10 if getattr(self,'sort3_model','73')=='57' else 12
         elif name == "vinyl":
-            auto.CLOSED_TIP_MM = 11
+            auto.CLOSED_TIP_MM = 10 if getattr(self,'sort3_model','73')=='57' else 11
             self.log("grasp_strategy", material=name, target="raised_vinyl_knot",
                      pixel=pixel, reviewed_pickup_xy=pickup_xy)
         elif name == "plastic":
@@ -851,7 +851,7 @@ class RuleRunner(Runner):
         from test1_metric_plan import reject_contact_pose
         origin = self.arm.measure(q)["gripping_point_mm"]
         candidates = []
-        trimmed = self.paper_reach_trim(origin[:2])
+        centered = getattr(self,"sort3_model","73")=="57"
         for rise in range(4):
             for bend in (0,1,-1,2,-2,3,4,5,6):
                 candidate = list(q)
@@ -875,8 +875,8 @@ class RuleRunner(Runner):
                 if self.finger_gap([*lagged[:5],175])<6 or self.finger_gap([*candidate[:5],175])<10:
                     continue
                 score = dz+shift+abs(bend)*.25
-                if trimmed:
-                    score = self.finger_gap([*candidate[:5],175]) + .35*shift + .1*abs(bend)
+                if centered:
+                    score = abs(self.finger_gap([*candidate[:5],GRIP[self.active_grasp]])-10) + shift + .1*abs(bend)
                 candidates.append((score,candidate,lagged))
         for _,candidate,lagged in sorted(candidates):
             if (all(self.finger_gap([*candidate[:5],j])>=10 for j in range(q[5],176))
@@ -984,15 +984,38 @@ class RuleRunner(Runner):
         if len(x) < 150:
             raise Stop("Finger position could not be verified at hover")
         observed = np.array([x.mean(), y.mean()])
+        if getattr(self,"sort3_model","73")=="57" and self.active_grasp in ("paper","vinyl"):
+            # Equal weight for each side. A single visible jaw must not steer both.
+            from test1_metric_plan import transform
+            frames={"base_link":np.eye(4)}
+            angles=np.deg2rad((np.asarray(q)-[90,90,90,90,90,30])*[1,-1,-1,-1,1,.6])
+            ends=[]
+            for i,(name,parent,origin,axis,mult,mesh) in enumerate(self.arm.joints):
+                rot=cv2.Rodrigues(axis*angles[min(i,5)]*mult)[0]
+                frames[name]=frames[parent] @ origin @ transform([0,0,0],rot)
+                if name in ("Rlink2_Link","Llink2_Link"):
+                    ends.append((frames[name] @ mesh)[:3].mean(axis=1))
+            opened=cv2.cvtColor(before,cv2.COLOR_BGR2GRAY)
+            closed=cv2.cvtColor(after,cv2.COLOR_BGR2GRAY)
+            yy,xx=np.nonzero((opened<85)&(closed.astype(float)-opened>45))
+            offsets=[]
+            for end in ends:
+                u,v=project(end,self.cam)
+                use=(xx-u)**2+(yy-v)**2<=24**2
+                if use.sum()>=60:
+                    delta=np.array([np.median(xx[use])-u,np.median(yy[use])-v])
+                    offsets.append(delta)
+            if len(offsets)==2 and np.linalg.norm(offsets[0]-offsets[1])<=16:
+                observed=pixel+np.mean(offsets,axis=0)
+            else:
+                self.log("jaw_pair_unresolved", visible=len(offsets))
+                return None
         error = camera_point(observed, predicted[2], self.cam)[:2] - predicted[:2]
         self.log("fingers", frames=[a, b], measured=q, predicted_px=pixel.round(1), observed_px=observed.round(1),
                  correction_mm=error.round(1), changed_px=len(x))
         if np.linalg.norm(error) > 25:
             raise Stop("Finger correction exceeded the rule trial limit")
         return error
-
-    def paper_reach_trim(self, xy):
-        return getattr(self,"sort3_model","73")=="57" and math.dist(xy,[141.,-100.])<=35
 
     def target_xyz(self, name, pixel, offset):
         from test1_auto import GRASP_TRIM_MM, OBJECT_PIXEL_HEIGHT
@@ -1001,8 +1024,6 @@ class RuleRunner(Runner):
         xy = camera_point(pixel, NOMINAL_PLANE + height, self.cam)[:2]
         for _ in range(3):
             xy = camera_point(pixel, self.canvas(xy) + height, self.cam)[:2] - offset
-        if name=="paper" and self.paper_reach_trim(xy):
-            xy = xy + 5.0 * xy / np.linalg.norm(xy)
         above = self.grasp_height(name)
         return np.array([*xy, self.canvas(xy) + above + GRASP_TRIM_MM]), REF_DEPTH[name], GRIP[name], above
 

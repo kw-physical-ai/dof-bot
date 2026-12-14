@@ -9,7 +9,7 @@ import numpy as np
 def seed(field, trial, event, raw, camera=None):
     path = field/'.sort3.track'
     tmp = field/'.sort3.track.tmp'
-    tmp.write_text(json.dumps(dict(trial=trial, camera=camera, pixel=event['pixel'], material=event['material'],
+    tmp.write_text(json.dumps(dict(trial=trial, camera=camera, profile=event.get('profile'), pixel=event['pixel'], material=event['material'],
                                    jpeg=base64.b64encode(raw).decode())))
     tmp.replace(path)
 
@@ -114,6 +114,8 @@ class Monitor:
             if shift is None:
                 return f'{message} · {kind} · {status}'
             row=geo.estimate(camera,q,np.add(pixel,shift),name)
+            if self.data.get('profile')=='57':
+                row['grip_px']=row['grip_plane_px']
             geo.draw(image,row)
             return f'{message} · {kind} · {geo.text(row)} · {status}'
         except (KeyError, OSError, TypeError, ValueError, cv2.error):
