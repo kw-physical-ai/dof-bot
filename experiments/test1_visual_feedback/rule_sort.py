@@ -746,6 +746,8 @@ class RuleRunner(Runner):
             auto.CLOSED_TIP_MM = 10 if getattr(self,'sort3_model','73')=='57' else 12
         elif name == "vinyl":
             auto.CLOSED_TIP_MM = 10 if getattr(self,'sort3_model','73')=='57' else 11
+            if self.vinyl_side_view(self.target_xyz(name,pixel,np.zeros(2))[0]):
+                GRASP_HISTORY[name]=[[*pose[:4],145] for pose in original_seeds]
             self.log("grasp_strategy", material=name, target="raised_vinyl_knot",
                      pixel=pixel, reviewed_pickup_xy=pickup_xy)
         elif name == "plastic":
@@ -1017,6 +1019,9 @@ class RuleRunner(Runner):
             raise Stop("Finger correction exceeded the rule trial limit")
         return error
 
+    def vinyl_side_view(self, xyz):
+        return getattr(self,"sort3_model","73")=="57" and math.dist(xyz[:2],[192.,29.])<=25
+
     def target_xyz(self, name, pixel, offset):
         from test1_auto import GRASP_TRIM_MM, OBJECT_PIXEL_HEIGHT
 
@@ -1093,6 +1098,8 @@ def check_hover(runner, name, xyz):
         view = paper_view(runner, xyz, seed, APPROACH_JAW)
         if view is not None:
             return view[2]
+    if name == "vinyl" and runner.vinyl_side_view(xyz):
+        seed = [*seed[:4],145]
     if name == "plastic":
         seed = [*seed[:4], BOTTLE_EXTERIOR_WRIST]
     for height in (HOVER, 40.0, 25.0):
