@@ -134,6 +134,12 @@ def response(process):
 
 
 def score_lift(process, folder, events):
+    if os.environ.get("SORT3_MODEL")=="18" and events[-1]["material"] in ("paper","vinyl"):
+        from field_model import infer
+        with np.load(Path(os.environ["DATA"])/"models/sorter-v2.npz",allow_pickle=False) as model:
+            result=infer(model,folder)
+        result.update(sort3_model="sorter-v2",wrist_used=True,material_check=result["score"])
+        return result
     attempt = sum(i["event"]=="grip" for i in events)
     print(json.dumps([str(folder.resolve()), attempt]), file=process.stdin, flush=True)
     result = json.loads(response(process))
@@ -171,7 +177,9 @@ def display_lift(folder, result, event, flow):
         image = result["score"] if name == "paper" or result.get("sort3_model")=="DOFBOT-57" else result["material_check"]
         hint = combine(name, image, value, tracks)
         result.update(advisory=hint, flow_score=value, flow_tracks=tracks)
-        message = f"73 {hint} | image {image:+.2f} flow {value:+.2f}"
+        if result.get("sort3_model")=="sorter-v2" and result["verdict"]=="uncertain":
+            hint=result["advisory"]="review"
+        message = f"{result.get('sort3_model','73')} {hint} | image {image:+.2f} flow {value:+.2f}"
     else:
         aux = f" | check {result['material_check']:+.2f}" if 'material_check' in result else ""
         message = f"Model {result['score']:+.2f}{aux} | {result['verdict']}"
@@ -501,7 +509,7 @@ def run_locked(mode,settings,lock):
     data = Path(os.environ["DATA"])
     bundle = Path(os.environ["BUNDLE"])
     profile=os.environ.get("SORT3_MODEL","73")
-    if profile not in ("57","73"):
+    if profile not in ("57","73","18"):
         sys.exit("모델 번호를 확인하세요.")
     lift_bundle=bundle.parent/"DOFBOT-57" if profile=="57" else bundle
     if mode in ("check","run","home") and not all((lift_bundle/file).is_file() for file in
@@ -612,6 +620,13 @@ def run_locked(mode,settings,lock):
         env["MODEL"]=str(bundle/"models"/pickup_name)
         if not Path(env["MODEL"]).is_file():
             sys.exit("추가 집기 예시 파일이 없습니다.")
+    if profile=="18":
+        import hashlib
+        archive=data/"models/sorter-v2.npz"
+        if not archive.is_file() or hashlib.sha256(archive.read_bytes()).hexdigest()!="c03bd69b6aaeddd9645f135ed17c4a997b5e3b46406386dd811c1c3955c434ec":
+            sys.exit("12월 13일 18시 sorter-v2 원본 파일을 확인하세요.")
+        env["MODEL"]=str(archive)
+        print("단계 · 18시 sorter-v2 원본 검증 완료",flush=True)
     print("두 카메라에서 세 물체와 색종이를 찾고 있습니다.", flush=True)
     if mode in ("check","run"):
         env["ALLOW_PARTIAL"]="1"

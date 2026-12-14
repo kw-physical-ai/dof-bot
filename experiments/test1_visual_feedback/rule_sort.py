@@ -745,7 +745,7 @@ class RuleRunner(Runner):
         if name == "paper":
             auto.CLOSED_TIP_MM = 10 if getattr(self,'sort3_model','73')=='57' else 12
         elif name == "vinyl":
-            auto.CLOSED_TIP_MM = 10 if getattr(self,'sort3_model','73')=='57' else 11
+            auto.CLOSED_TIP_MM = {'57':10,'18':6}.get(getattr(self,'sort3_model','73'),11)
             if self.vinyl_side_view(self.target_xyz(name,pixel,np.zeros(2))[0]):
                 GRASP_HISTORY[name]=[[*pose[:4],145] for pose in original_seeds]
             self.log("grasp_strategy", material=name, target="raised_vinyl_knot",
@@ -1071,7 +1071,7 @@ def route(start, points, pads):
 
 def paper_view(runner, xyz, seed, jaw):
     """Prefer a downward view with room for the jaw measurement and descent."""
-    if getattr(runner,"sort3_model","73") == "57":
+    if getattr(runner,"sort3_model","73") in ("57","18"):
         return None
     for pitch, height in ((155,40.), (150,50.), (150,40.)):
         try:
