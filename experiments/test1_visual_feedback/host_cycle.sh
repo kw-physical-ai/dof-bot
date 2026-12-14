@@ -11,6 +11,11 @@ cal="$DATA/night-scene.reviewed"
 if [[ -z "${MODEL:-}" && -s "$DATA/models/sorter-46.npz" ]]; then
   export MODEL="$DATA/models/sorter-46.npz"
 fi
+pads=()
+if [[ -n "${PAD_REFERENCE:-}" ]]; then
+  [[ -s "$PAD_REFERENCE" ]] || exit 2
+  pads=(--pad-reference "$PAD_REFERENCE")
+fi
 case "${1:-observe}" in
   model)
     export MODEL="${MODEL:-$DATA/models/sorter-v1.npz}"
@@ -18,15 +23,22 @@ case "${1:-observe}" in
     bash "$0" observe
     python3 field_model.py "$MODEL" --scene "$DATA/live-host/latest.json"
     ;;
-  observe|wrist|neck|plastic|vinyl|paper|batch)
+  observe|remaining|wrist|neck|plastic|vinyl|paper|batch)
+    if [[ "$1" == remaining ]]; then
+      : "${PAD_REFERENCE:?set PAD_REFERENCE to the initial empty-pad view}"
+      [[ $# -ge 2 ]] || exit 2
+      for folder in "${@:2}"; do
+        pads+=(--completed-trial "$folder")
+      done
+    fi
     python3 watch_scene.py --pi-host "$PI" --pi-bundle "$RELEASE" ${key[@]+"${key[@]}"} \
       --camera "$cal/camera_fit.json" --canvas-map "$cal/canvas_map_probe2.json" \
-      --reference "$cal/renewed-three-materials/reference.jpg" \
+      --reference "$cal/renewed-three-materials/reference.jpg" ${pads[@]+"${pads[@]}"} \
       --annotations "$cal/renewed-three-materials/annotations.json" \
       --pickup-bank "${MODEL:-$DATA/plastic-resumed/bank.npz}" --rim-height-mm "${RIM_MM:-80}" \
       --learn-pickups --relocation-root "$DATA" --out "$DATA/live-host"
     python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("tracks",{})); sys.exit(0 if d.get("camera_pair") and d["status"]=="requires_visual_review" else 1)' "$DATA/live-host/latest.json"
-    [[ "${1:-observe}" != observe ]] || exit 0
+    [[ "${1:-observe}" != observe && "${1:-observe}" != remaining ]] || exit 0
     : "${FIELD:?set FIELD to the absolute Test1 package path}"
     [[ "$FIELD" = /* && -f "$FIELD/test1.py" ]] || exit 2
     stage="$FIELD/trials/host-$(date +%Y%m%d-%H%M%S)-$$"
@@ -47,5 +59,5 @@ case "${1:-observe}" in
     if [[ "$1" == retire ]]; then flags=(--retire); fi
     python3 archive_trials.py "$PI" "$DATA" ${key[@]+"${key[@]}"} ${flags[@]+"${flags[@]}"}
     ;;
-  *) echo "Choose model, observe, wrist, neck, plastic, vinyl, paper, batch, train, archive or retire" >&2; exit 2;;
+  *) echo "Choose model, observe, remaining, wrist, neck, plastic, vinyl, paper, batch, train, archive or retire" >&2; exit 2;;
 esac

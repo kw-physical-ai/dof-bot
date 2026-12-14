@@ -67,6 +67,33 @@ def empty_landing_check(reference, images, bounds, workspace):
     return can_land
 
 
+def placed_materials(folders):
+    """Accept only explicit current-session receipts with their original JPEG."""
+    finished = set()
+    for folder in folders:
+        events = [json.loads(line) for line in (folder/"log.jsonl").read_text().splitlines()]
+        if not events or events[-1].get("event") != "result":
+            raise Stop("Unfinished transfer log")
+        result = events[-1]
+        receipts = [e["first_contact"] for e in events if e.get("event") == "verify"
+                    and e.get("placement_confirmed") is True]
+        if result.get("receipt") and not receipts:
+            receipts = [result["receipt"]]
+        if not receipts or result.get("count") != len(receipts):
+            raise Stop("Missing contact evidence")
+        for receipt in receipts:
+            color = receipt["pad_color"]
+            name = next((k for k,v in COLORS.items() if v == color), None)
+            if not name or name in finished or name not in result.get("placed", [name]):
+                raise Stop("Inconsistent material receipts")
+            image = folder / (name+"_first_contact.jpg")
+            if (receipt["frame_file"] != image.name or
+                    hashlib.sha256(image.read_bytes()).hexdigest() != receipt["frame_sha256"]):
+                raise Stop("Contact frame does not match receipt")
+            finished.add(name)
+    return finished
+
+
 def full_scene_plan(args, first, second, scratch, base, joints, pads):
     from rule_sort import COLORS, camera_point, make_runner, project
     from scene_pickups import review, rim_center
@@ -85,7 +112,11 @@ def full_scene_plan(args, first, second, scratch, base, joints, pads):
         camera = base.get("camera_override") or load(args.camera)
         memory = successful_pickups(args.relocation_root, camera)
         scenes = [image_features(first), image_features(second)]
+    done = placed_materials(getattr(args, "completed_trial", []))
     for name, hit in hits.items():
+        if name in done:
+            hits[name] = {"status": "placed", "destination": COLORS[name]}
+            continue
         if hit["status"] != "candidate" or COLORS[name] not in pads:
             continue
         pixel = hit["pixel"]
@@ -143,6 +174,17 @@ def observe(args, first, second, joints, scratch, updates=None, recent=()):
             continue
         if math.dist(*matched) <= 3:
             pads[color] = matched[-1]
+    if getattr(args, "completed_trial", []):
+        from rule_sort import board_offsets, check_board_offsets
+        if not pad_reference_path or not getattr(args, "pickup_bank", None):
+            raise Stop("Continuation requires the session reference and model")
+        # Finished sheets may be covered. Use visible corners for registration,
+        # and require an independently verified clear sheet for each new target.
+        for image in images:
+            check_board_offsets(board_offsets(pad_reference, image))
+        if pads:
+            return full_scene_plan(args, first, second, scratch, base, joints, pads)
+        raise Stop("No visible destination")
     if len(pads) < 2 and getattr(args, "pickup_bank", None):
         # Permit camera diagnostics without manufacturing a movable plan.
         from scene_pickups import review, rim_center
@@ -332,6 +374,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("reference", "annotations", "camera", "canvas-map", "out"):
         parser.add_argument(f"--{name}", required=True, type=Path)
+    parser.add_argument("--completed-trial", type=Path, action="append", default=[],
+                        help="Current-session results folder with verified contact evidence")
     parser.add_argument("--pad-reference", type=Path, help="Parked reference showing the destination sheets")
     parser.add_argument("--pickup-bank", type=Path, help="Full-frame proposals for visual review only")
     parser.add_argument("--rim-height-mm", type=float, help="Measured upright rim height above the board")
@@ -393,7 +437,7 @@ def main():
             if args.pi_host and frame is not None:
                 result["camera_pair"] = args.pair_metrics
             publish(result, frame, args.out)
-        summary = {"status": result["status"], "skipped": result.get("plan", {}).get("skipped", {}),
+        summary = {"status": result["status"], "skipped": result.get("proposal", {}).get("skipped", {}),
                    "reason": result.get("reason")}
         if summary != previous:
             print(json.dumps(summary), flush=True)
