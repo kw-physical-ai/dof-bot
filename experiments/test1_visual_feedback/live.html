@@ -30,7 +30,7 @@ footer{margin:13px 0;color:#b6c7d5;line-height:1.6}small{font-size:14px}#time,na
 <div id="seek" class="row" hidden><button data-d="-10">−10 U</button><button data-d="-1">−1 J</button><input type="range" id="slider" aria-label="접촉 프레임"><button data-d="1">+1 L</button><button data-d="10">+10 O</button><output id="frame"></output></div>
 <div id="actions" class="row"><div id="pointStatus"></div><button id="clear">선택 지우기</button><button id="back">빈 집게 복귀 <kbd>R</kbd></button><button id="adjust">좌표 보정 <kbd>A</kbd></button><button id="yes">승인 <kbd>Y</kbd></button></div>
 <div id="score"></div></article>
-<section id="cameras"><figure><figcaption>상부 카메라<span></span></figcaption><div><img alt=""><em>영상 수신 중</em></div></figure>
+<div id="tracking"></div><section id="cameras"><figure><figcaption>상부 카메라<span></span></figcaption><div><img alt=""><em>영상 수신 중</em></div></figure>
 <figure><figcaption>손목 카메라<span></span></figcaption><div><img alt=""><em>영상 수신 중</em></div></figure></section>
 <footer><small>실시간 영상은 클릭하면 확대됩니다. 정지 요청은 네트워크를 사용합니다. 현장 전원 차단 수단을 확보하세요.</small><small id="time"></small></footer></main>
 <script>
@@ -146,12 +146,12 @@ setInterval(()=>{if(performance.now()-seen>1800)connected=false;controls()},120)
 for(const v of views)v.onclick=()=>{if(p)return;const focus=sec.classList.toggle('focus');views.forEach(w=>w.hidden=focus&&w!==v)};
 $('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();
 function show(i,src,reason){let v=views[i],label=v.querySelector('span');label.textContent=src?'● 실시간':'대기';label.className=src?'live':'';v.querySelector('em').textContent=src?'':reason;if(src)v.querySelector('img').src='data:image/jpeg;base64,'+src}
-function wait(s){mode.textContent='영상 대기';mode.className='';show(0,null,s);show(1,null,s)}
+function wait(s){$('tracking').textContent='';mode.textContent='영상 대기';mode.className='';show(0,null,s);show(1,null,s)}
 let last=-1,when=0;
 async function tick(){
  try{let f=await (await fetch('/frame',{signal:AbortSignal.timeout(1700)})).json();
  if(f.message)wait(f.message);
- else if(f.seq!==last){last=f.seq;when=Date.now();show(0,f.jpeg);show(1,f.wrist,'손목 카메라 연결 중');mode.className='live';mode.textContent=f.trial?'시험 영상':'관찰 영상';$('time').textContent=new Date().toLocaleTimeString('ko-KR',{hour12:false})+' 수신'}
+ else if(f.seq!==last){last=f.seq;when=Date.now();$('tracking').textContent=f.tracking||'';show(0,f.jpeg);show(1,f.wrist,'손목 카메라 연결 중');mode.className='live';mode.textContent=f.trial?'시험 영상':'관찰 영상';$('time').textContent=new Date().toLocaleTimeString('ko-KR',{hour12:false})+' 수신'}
  else if(Date.now()-when>1400)wait('영상 지연 중')
  }catch{wait('연결 재시도 중')}setTimeout(tick,110)}
 poll();tick()

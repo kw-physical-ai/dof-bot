@@ -160,7 +160,8 @@ class PairedFrameTests(TestCase):
              patch('sort3.review',return_value={'action':'stop'}) as review:
             root=Path(tmp)
             (root/'plan.json').write_text('{}')
-            supervise(['Pi trial: /home/pi/test1-work-runtime/rule-sort.test',*events], root,None)
+            with patch.dict('os.environ', FIELD=tmp):
+                supervise(['Pi trial: /home/pi/test1-work-runtime/rule-sort.test',*events], root,None)
             self.assertEqual(pairs.call_count,6)
             self.assertEqual(score.call_count,2)
             self.assertEqual(review.call_count,4)

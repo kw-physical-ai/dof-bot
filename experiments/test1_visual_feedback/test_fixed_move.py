@@ -11,12 +11,15 @@ class FixedMoveTests(TestCase):
         runner.arm = auto.JawClampedArm(auto.HERE / "vendor_hulls.json")
         runner.plane = [14.35, 0, 0]
         runner.log = Mock()
-        runner.stream = runner.wrist = Mock(error=None, last_frame_at=float("inf"))
+        runner.stream = Mock(index=1, error=None, last_frame_at=float("inf"))
+        runner.wrist = Mock(index=1, error=None, last_frame_at=float("inf"))
         q = start.copy()
         runner.rig = Mock(read=q.copy)
         commands = []
 
         def write(_, target, ms):
+            runner.stream.index += 1
+            runner.wrist.index += 1
             commands.append((target, ms))
             q[:5] = target[:5]  # Loaded jaw stays short of its commanded position.
             return q.copy()

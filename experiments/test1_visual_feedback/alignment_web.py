@@ -95,7 +95,8 @@ class Feed:
         self.stable=self.stable+1 if all(row['ok'] for row in stats.values()) else 0
         self.seq+=1
         wrist=self.wrist
-        payload=dict(seq=self.seq,pads=stats,stable=self.stable,trial=trial,
+        payload=dict(tracking=self.monitor.update(im) if trial and self.monitor else '',
+                     seq=self.seq,pads=stats,stable=self.stable,trial=trial,
                      wrist=wrist[1] if wrist and time.monotonic()-wrist[0]<1 else None,
                      jpeg=base64.b64encode(raw).decode())
         self.frame=(time.monotonic(),json.dumps(payload).encode())

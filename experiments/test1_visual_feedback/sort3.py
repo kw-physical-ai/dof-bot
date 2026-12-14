@@ -322,6 +322,16 @@ def _supervise(stream, stage, process):
             print(line.strip(),flush=True)
         if kind == "result":
             success = (e.get("count")==3 or (plan.get("wrist_only") and e.get("wrist_only") is True))
+        if kind in ("acquire", "grip") and os.environ.get("FIELD"):
+            import approach_view
+            field = Path(os.environ["FIELD"])
+            (field/".sort3.track").unlink(missing_ok=True)
+            if kind == "acquire" and path:
+                try:
+                    download(path, folder, e["frame"])
+                    approach_view.seed(field,trial,e,(folder/e["frame"]).read_bytes())
+                except (OSError, ValueError, sp.SubprocessError, cv2.error) as exc:
+                    print("Pickup overlay unavailable:",type(exc).__name__,flush=True)
         if kind == "acquire":
             lift_score = None
             release = None
@@ -337,6 +347,13 @@ def _supervise(stream, stage, process):
             lift_score = None
             continue
         score = ""
+        if e["phase"] in ("descent","preclose"):
+            import approach_view
+            ac = next((r for r in reversed(events) if r["event"]=="acquire"), None)
+            if ac and ac["material"] == e["material"] and (folder/ac["frame"]).is_file():
+                score = approach_view.describe(cv2.imread(str(folder/ac["frame"]),0),
+                                               cv2.imread(str(folder/name),0),ac["pixel"],ac["material"])
+                score += " · 집게 정렬은 사진에서 확인하세요."
         if (bias and e["phase"] == "descent" and e.get("material") == "plastic"
                 and "proposed" in e):
             score = approach_hint(bias,e["proposed"])
@@ -419,6 +436,7 @@ def main():
                 run_locked(mode,settings,lock)
         finally:
             pointer.unlink(missing_ok=True)
+            (field/".sort3.track").unlink(missing_ok=True)
 
 
 def startup_issues(camera, wrist_count, joint_read, stopped):

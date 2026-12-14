@@ -1,0 +1,80 @@
+"""Mac-only view of pickup texture relative to the acquisition image. No actuator output."""
+import base64
+import json
+
+import cv2
+import numpy as np
+
+
+def seed(field, trial, event, raw):
+    path = field/'.sort3.track'
+    tmp = field/'.sort3.track.tmp'
+    tmp.write_text(json.dumps(dict(trial=trial, pixel=event['pixel'], material=event['material'],
+                                   jpeg=base64.b64encode(raw).decode())))
+    tmp.replace(path)
+
+
+def sample(reference, current, point):
+    # Always match to the original texture, never to a moving jaw in a later frame.
+    x, y = map(round, point)
+    h, w = reference.shape
+    if min(x, y, w-1-x, h-1-y) < 11:
+        return None
+    patch = reference[y-11:y+12, x-11:x+12]
+    if patch.std() < 6:
+        return None
+    left, top = max(0, x-35), max(0, y-35)
+    roi = current[top:y+36, left:x+36]
+    scores = cv2.matchTemplate(roi, patch, cv2.TM_CCOEFF_NORMED)
+    _, best, _, (u, v) = cv2.minMaxLoc(scores)
+    scores[max(0,v-5):v+6,max(0,u-5):u+6] = -1
+    if best < .72 or best - scores.max() < .08:
+        return None
+    return [left+u+11-x, top+v+11-y]
+
+
+def match(reference, current, point):
+    # Require spatial agreement even when one part is shadowed by a finger.
+    x,y = point
+    votes = [sample(reference,current,(x+i,y+j)) for i,j in
+             ((0,0),(-10,-10),(-10,10),(10,-10),(10,10))]
+    offsets = np.array([v for v in votes if v is not None])
+    if len(offsets) < 3:
+        return None
+    center = np.rint(np.median(offsets,axis=0)).astype(int)
+    if (np.linalg.norm(offsets-center,axis=1) <= 2).sum() >= 3:
+        return center.tolist()
+    return None
+
+
+def describe(reference, current, pixel, material):
+    name = {'paper':'종이', 'vinyl':'비닐', 'plastic':'페트병'}[material]
+    delta = match(reference, current, pixel)
+    if delta is None:
+        return name+' · 상부 목표 무늬 불확실 (가림 또는 이탈)'
+    return f'{name} · 상부 목표 무늬 이동 Δx {delta[0]:+d} / Δy {delta[1]:+d} px'
+
+
+class Monitor:
+    def __init__(self, field, trial):
+        self.path = field/'.sort3.track'
+        self.trial = trial
+        self.version = None
+
+    def update(self, image):
+        try:
+            stat = self.path.stat()
+            version = stat.st_ino, stat.st_mtime_ns
+            if version != self.version:
+                data = json.loads(self.path.read_text())
+                if data['trial'] != self.trial:
+                    return ''
+                raw = base64.b64decode(data['jpeg'])
+                ref = cv2.imdecode(np.frombuffer(raw,np.uint8), cv2.IMREAD_GRAYSCALE)
+                if ref is None or ref.shape != image.shape[:2]:
+                    return ''
+                self.ref, self.data, self.version = ref, data, version
+            return describe(self.ref, cv2.cvtColor(image, cv2.COLOR_BGR2GRAY),
+                            self.data['pixel'], self.data['material'])
+        except (KeyError, OSError, TypeError, ValueError, cv2.error):
+            return ''

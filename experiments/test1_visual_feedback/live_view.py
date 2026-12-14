@@ -105,6 +105,8 @@ def run(feed):
             thread=threading.Thread(target=wrist_loop,daemon=True)
             thread.start()
             try:
+                from approach_view import Monitor
+                feed.monitor=Monitor(feed.field,trial) if trial else None
                 feed.stable=0
                 stream(feed,trial,False,active,lambda raw:feed.publish(raw,bool(trial)))
             except (OSError,ValueError):

@@ -254,6 +254,7 @@ class FrameStream:
                         if end < 0:
                             del buffer[:start]
                             break
+                        received = time.monotonic()
                         jpg = bytes(buffer[start:end+2])
                         del buffer[:end+2]
                         image = cv2.imdecode(np.frombuffer(jpg, np.uint8), cv2.IMREAD_COLOR)
@@ -278,7 +279,7 @@ class FrameStream:
                                                   "phase": self.phase, "offset": offset, "bytes": len(jpg),
                                                   "monotonic_ns": time.monotonic_ns(), **metrics})+"\n")
                             self.latest = (image, jpg, self.index)
-                            self.last_frame_at = time.monotonic()
+                            self.last_frame_at = received
                             offset += len(jpg)
                             self.condition.notify_all()
         except Exception as error:
@@ -740,6 +741,11 @@ class RuleRunner(Runner):
         if any(stream.error is not None or time.monotonic() - stream.last_frame_at > .8
                for stream in (self.stream, self.wrist)):
             raise Stop("Overhead or wrist stream is stale; refusing motor command")
+        pair = (self.stream.index, self.wrist.index)
+        previous = getattr(self, "_command_pair", None)
+        if previous and any(new <= old for new,old in zip(pair, previous)):
+            raise Stop("No new overhead or wrist frame since preceding motor command")
+        self._command_pair = pair
         if self.transit_tag == 'probe_reopen':
             ms = max(420, ms)
         original_ms = ms
