@@ -92,7 +92,7 @@ def finger_support(reference,current,cam,q):
 
 def check_alignment(reference, current, cam, ac, event):
     from approach_view import match
-    shift=match(reference,current,ac['pixel'])
+    shift=match(reference,current,ac['pixel'],ac['material'])
     tips=visible_fingers(reference,current,cam,event['measured'])
     if shift is None:
         return dict(aligned=False,tips=tips,message='목표 가림 · 수평 차이 미확인 · '+finger_text(tips))

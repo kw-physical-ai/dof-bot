@@ -89,7 +89,7 @@ def assess(events,folder,plan,prediction):
     if phase in ('descent','preclose'):
         ref=gray(folder/ac['frame'])
         point=ac['pixel']
-        shift=match(ref,image,point)
+        shift=match(ref,image,point,name)
         if shift is None or math.hypot(*shift)>4:
             return None
         from approach_geometry import check_alignment

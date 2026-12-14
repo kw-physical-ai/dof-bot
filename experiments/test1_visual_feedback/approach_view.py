@@ -33,7 +33,31 @@ def sample(reference, current, point):
     return [left+u+11-x, top+v+11-y]
 
 
-def match(reference, current, point):
+def match(reference, current, point, material=None):
+    shift = central_match(reference, current, point)
+    if shift is not None or material != 'paper':
+        return shift
+    # A jaw can cover the centre. Require agreement across distinct folds,
+    # including patches near the original pickup, rather than the board alone.
+    x,y = point
+    matches = []
+    for i in range(-20,21,10):
+        for j in range(-20,21,10):
+            delta = sample(reference,current,(x+i,y+j))
+            if delta is not None:
+                matches.append((i,j,*delta))
+    if len(matches)<6:
+        return None
+    data=np.asarray(matches)
+    center=np.rint(np.median(data[:,2:],axis=0)).astype(int)
+    inliers=data[np.linalg.norm(data[:,2:]-center,axis=1)<=2,:2]
+    if (len(inliers)>=max(6,.8*len(data)) and np.ptp(inliers,axis=0).min()>=20
+            and (np.abs(inliers).max(axis=1)<=10).sum()>=2):
+        return center.tolist()
+    return None
+
+
+def central_match(reference, current, point):
     # Require spatial agreement even when one part is shadowed by a finger.
     x,y = point
     votes = [sample(reference,current,(x+i,y+j)) for i,j in
@@ -49,7 +73,7 @@ def match(reference, current, point):
 
 def describe(reference, current, pixel, material):
     name = {'paper':'종이', 'vinyl':'비닐', 'plastic':'페트병'}[material]
-    delta = match(reference, current, pixel)
+    delta = match(reference, current, pixel, material)
     if delta is None:
         return name+' · 상부 목표 무늬 불확실 (가림 또는 이탈)'
     return f'{name} · 상부 목표 무늬 이동 Δx {delta[0]:+d} / Δy {delta[1]:+d} px'
@@ -82,7 +106,7 @@ class Monitor:
                 return message
             import approach_geometry as geo
             q,kind=geo.pose_at(meta)
-            shift=match(self.ref,current,pixel)
+            shift=match(self.ref,current,pixel,name)
             if q is None:
                 return message+' · 상대 위치 미확인'
             tips=geo.visible_fingers(self.ref,current,camera,q,image)
