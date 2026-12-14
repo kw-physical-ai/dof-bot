@@ -497,8 +497,19 @@ def main():
             check_board_offsets(offsets)
         except Stop:
             sys.exit("기준점이 이동했거나 가려졌습니다. 본체, 카메라와 색종이 위치를 확인하세요. 모터를 시작하지 않습니다.")
+    if mode != "wrist":
+        sys.path.extend(os.environ["PYTHONPATH"].split(os.pathsep))
+        from sim.blue_clearance import blue_interference
+        from rule_sort import SORT_ORDER
+        spec = json.loads(plan.read_text())
+        order = spec["routes"][0]["order"]
+        if order != list(SORT_ORDER):
+            sys.exit("종이 → 비닐 → 플라스틱 전체 순서를 확인할 수 없어 시작을 보류합니다.")
+        print("종이 → 비닐 → 플라스틱", spec["routes"][0]["distance_mm"], "mm")
+        link = blue_interference(spec)
+        if link:
+            sys.exit(f"파란색에 종이를 놓는 경로에서 {link}와 병이 겹칠 수 있어 시작을 보류합니다.")
     if mode=="check":
-        order = json.loads(plan.read_text())["routes"][0]["order"]
         print(f"{len(order)}종 사전 검사 통과. 모터 동작 없음.")
         return
     cmd = [sys.executable,field/"test1.py","run","--rule-plan",plan,

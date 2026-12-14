@@ -179,3 +179,37 @@ class TrialConnectionTests(TestCase):
             self.assertIsNone(sort3._review_socket)
             sort3.remote("true")
             self.assertNotIn("-oControlMaster=auto", call.call_args.args[0])
+
+
+class OrderTests(TestCase):
+    def test_sequence_even_if_plastic_is_nearest(self):
+        from rule_sort import route, fixed_order, Stop
+        points = dict(plastic=(1,0), vinyl=(2,0), paper=(5,0))
+        pads = dict(plastic=(0,0), vinyl=(3,0), paper=(6,0))
+        self.assertEqual(route((0,0), points, pads), [
+            dict(order=["paper","vinyl","plastic"], distance_mm=14.0)])
+        self.assertEqual(fixed_order(["plastic","vinyl"]), ["vinyl","plastic"])
+        self.assertEqual(fixed_order(["paper"]), ["paper"])
+        for bad in (["paper","paper"], ["unknown"]):
+            with self.assertRaises(Stop):
+                fixed_order(bad)
+
+    def test_reject_old_shortest_plan_before_rig(self):
+        from unittest.mock import patch, Mock
+        from rule_sort import run, Stop
+        with patch("rule_sort.load", return_value={"routes":[{"order":["plastic","vinyl","paper"]}]}):
+            with self.assertRaisesRegex(Stop,"Stale plan"):
+                run(Mock())
+
+    def test_blue_descent_checks_bottle_before_motion(self):
+        import numpy as np
+        from unittest.mock import patch
+        from sim.blue_clearance import blue_interference
+        plan = dict(routes=[dict(order=["paper","vinyl","plastic"])],
+                    objects=dict(plastic=[226,226]), camera_override={})
+        for yaw_right in (False, True):
+            plan["blue_right"] = yaw_right
+            for y, expected in ((0, "arm5_Link"), (160, None), (-160, None)):
+                with patch("sim.blue_clearance.camera_point",
+                           side_effect=lambda pixel,z,cam: np.array([223,y,z])):
+                    self.assertEqual(blue_interference(plan), expected)

@@ -1,0 +1,24 @@
+"""Screen the fixed blue descent against a standing PET envelope on the Mac."""
+import numpy as np
+
+from rule_sort import HOME, GRIP, auto, camera_point, placement_poses
+from sim.camera_layout import links
+
+
+def blue_interference(plan):
+    rim = plan["objects"].get("plastic")
+    if rim is None or "paper" not in plan["routes"][0]["order"]:
+        return None
+    # Field estimates in mm. The full-radius cylinder overestimates the neck.
+    axes = [camera_point(rim, 14.35 + height, plan["camera_override"])
+            for height in (64, 68, 80)]
+    arm = auto.JawClampedArm()
+    end = placement_poses("paper", GRIP["paper"], blue_right=plan.get("blue_right") is True)[0]
+    start = [end[0], *HOME[1:5], end[5]]
+    for pose in np.linspace(start, end, 130):
+        for name, mesh in links(arm, pose):
+            for axis in axes:
+                band = mesh[(mesh[:, 2] >= 14.35) & (mesh[:, 2] <= axis[2])]
+                if len(band) and np.any(np.sum((band[:, :2] - axis[:2])**2, axis=1) <= 26**2):
+                    return name
+    return None

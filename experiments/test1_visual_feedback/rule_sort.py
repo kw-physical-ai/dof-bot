@@ -1,7 +1,6 @@
-"""Operator-annotated Test1 sorting with fixed grasp rules and route ranking."""
+"""Operator-annotated Test1 sorting with fixed grasp rules and material priority."""
 import argparse
 import hashlib
-import itertools
 import json
 import math
 from pathlib import Path
@@ -891,17 +890,27 @@ def make_runner(args, rig=None, write_ok=False):
     return runner
 
 
-def route(start, points, pads):
-    def score(order):
-        travel = 0.0
-        current = start
-        for name in order:
-            travel += math.dist(current, points[name]) + math.dist(points[name], pads[name])
-            current = pads[name]
-        return travel
+SORT_ORDER = ("paper", "vinyl", "plastic")
 
-    candidates = sorted((score(order), order) for order in itertools.permutations(points))
-    return [{"distance_mm": round(distance, 1), "order": order} for distance, order in candidates]
+
+def fixed_order(materials):
+    names = list(materials)
+    ordered = [m for m in SORT_ORDER if m in names]
+    if len(ordered) != len(names):
+        raise Stop("Unexpected or repeated material in sorting plan")
+    return ordered
+
+
+def route(start, points, pads):
+    order = fixed_order(points)
+    if not order:
+        return []
+    current = start
+    travel = 0.0
+    for name in order:
+        travel += math.dist(current, points[name]) + math.dist(points[name], pads[name])
+        current = pads[name]
+    return [{"distance_mm": round(travel, 1), "order": order}]
 
 
 def check_hover(runner, name, xyz):
@@ -1085,6 +1094,11 @@ def board_offsets(reference, current):
         for point in (() if corners is None else corners):
             u,v = point[0].astype(int)
             if not (24 <= u < a.shape[1]-24 and 24 <= v < a.shape[0]-24):
+                continue
+            # A point midway along a straight green edge slides along it
+            # when the arm covers the bottom corner. Only match end corners.
+            if name == "green" and (min(abs(v-y), abs(v-y-h+1)) > 10 or
+                                    min(abs(u-x), abs(u-x-w+1)) > 10):
                 continue
             patch = a[v-10:v+11,u-10:u+11]
             if patch.std() < 10:
@@ -1317,15 +1331,16 @@ def confirm_carry(runner, material, tag, lift):
 
 # Camera-specific field experiments. Never extrapolate a path to a new bottle position.
 REVIEWED_NECK_ROUTES = {
+    # 68 mm rim experiment. Command 92 for measured yaw 91, verify before closure.
     (228, 228): [
-        [89, 82, 45, 17, 96, 30],
-        [89, 81, 44, 17, 96, 30],
-        [89, 80, 43, 17, 96, 30],
-        [89, 78, 42, 17, 96, 30],
-        [89, 77, 41, 17, 96, 30],
-        [89, 75, 41, 18, 96, 30],
-        [89, 73, 40, 18, 96, 30],
-        [89, 71, 39, 19, 96, 30],
+        [92, 67, 63, 9, 103, 30],
+        [92, 66, 62, 9, 103, 30],
+        [92, 64, 61, 9, 103, 30],
+        [92, 63, 61, 10, 103, 30],
+        [92, 61, 60, 10, 103, 30],
+        [92, 59, 59, 10, 103, 30],
+        [92, 57, 59, 11, 103, 30],
+        [92, 55, 58, 12, 103, 30],
     ],
     (335, 276): [
         [63, 78, 58, 4, 102, 30],
@@ -1752,6 +1767,9 @@ def run(args):
     spec = load(args.annotations)
     if not spec.get("routes") or not spec["routes"][0].get("order"):
         raise Stop("No eligible pickup in this plan")
+    order = spec["routes"][0]["order"]
+    if order != fixed_order(order):
+        raise Stop("Stale plan. Recalculate in paper, vinyl, plastic order.")
     if spec.get("require_prestart_review") is True:
         if time.time() > spec["queue_expires_unix_s"]:
             raise Stop("The queued scene observation has expired")
