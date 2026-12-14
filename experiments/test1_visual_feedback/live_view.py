@@ -16,7 +16,7 @@ root=Path(sys.argv[1])
 with (root/'frames.jsonl').open('rb') as index,(root/'frames.mjpeg').open('rb') as video:
     prev=0
     while True:
-        time.sleep(.09)
+        time.sleep(.04)
         index.seek(max(0,index.seek(0,2)-4096))
         lines=index.read().split(b'\\n')[:-1]
         if not lines:continue

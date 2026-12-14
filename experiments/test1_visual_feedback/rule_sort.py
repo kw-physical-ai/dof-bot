@@ -314,6 +314,17 @@ def transit_duration(ms, tag, gap):
     return ms
 
 
+class TransitRig(Rig):
+    """Use a shorter settling interval only on elevated, bounded segments."""
+    fast_segment = False
+
+    def write(self, q, ms):
+        if not self.fast_segment:
+            return super().write(q, ms)
+        self.arm.Arm_serial_servo_write6_array([int(v) for v in q], int(ms))
+        time.sleep(ms / 1000 + .05)
+
+
 class RuleRunner(Runner):
     transit_tag = ""
     def log(self, event, **data):
@@ -679,7 +690,7 @@ class RuleRunner(Runner):
             checked = np.linspace(start, goal, abs(int(start[0]-goal[0]))+2)
             if not all(self.finger_gap(q) >= 60 for q in checked):
                 raise Stop("Insufficient clearance for target yaw")
-            kwargs.update(chunk=6, min_gap=60)
+            kwargs.update(chunk=8, min_gap=60)
         previous = self.transit_tag
         self.transit_tag = kwargs.get("tag", "")
         try:
@@ -759,8 +770,26 @@ class RuleRunner(Runner):
         original_ms = ms
         if self.transit_tag:
             ms = transit_duration(ms, self.transit_tag, self.finger_gap(target))
-        self.log("command", target=target, duration_ms=ms, nominal_ms=original_ms)
-        measured = super().write(target, ms)
+        fast = False
+        if isinstance(self.rig, TransitRig) and original_ms < 400 and (
+                self.transit_tag in ("empty_home","yaw_to_target","hover0","hover1","hover_fixed")
+                or self.transit_tag.endswith(("_raise_for_transfer","_turn_above_board",
+                                              "_pad_transit","_return_body","_return_yaw"))):
+            start = self.rig.read()
+            span = max(abs(a-b) for a,b in zip(start[:5],target[:5]))
+            fast = (0 < span <= 8 and all(self.finger_gap(q)>=60
+                                        for q in np.linspace(start,target,span+1)))
+            if fast:
+                ms = min(ms, max(200, 31*span))
+        self.log("command", target=target, duration_ms=ms, nominal_ms=original_ms,
+                 elevated_transit=fast)
+        if fast:
+            self.rig.fast_segment = True
+        try:
+            measured = super().write(target, ms)
+        finally:
+            if fast:
+                self.rig.fast_segment = False
         self.log("feedback", measured=measured)
         if self.fixed_hold is not None and not self.finger_gap(measured) >= self.fixed_hold[1]:
             raise Stop("Measured clearance below fixed transit limit")
@@ -1800,7 +1829,7 @@ def execute(args, runner, reference, selected, spec):
     runner.log("result", placed=finished, count=len(finished), **timing)
 
 
-def home_steps(q, gap):
+def home_steps(q, gap, *, chunk=5):
     """Only recover an already open arm above the work surface, folding before yaw."""
     if (len(q)!=6 or any(type(v) is not int for v in q)
             or any(not 0 <= v <= 180 for v in q[:4]) or not 0 <= q[4] <= 270
@@ -1810,13 +1839,45 @@ def home_steps(q, gap):
     steps = []
     for target in targets:
         span = max(abs(a-b) for a,b in zip(q,target))
-        for point in np.linspace(q,target,math.ceil(span/5)+1)[1:]:
+        for point in np.linspace(q,target,math.ceil(span/chunk)+1)[1:]:
             pose = np.rint(point).astype(int).tolist()
-            if not gap(pose) >= 60:
+            previous = steps[-1] if steps else q
+            if not all(gap(v)>=60 for v in np.linspace(previous,pose,chunk+1)):
                 raise Stop("Insufficient clearance for empty return")
             steps.append(pose)
         q = target
     return steps
+
+
+def open_return_plan(runner, initial):
+    """Lift vertically at fixed yaw, roll and opening before folding or turning."""
+    gap = runner.finger_gap
+    if (len(initial)!=6 or any(type(v) is not int for v in initial)
+            or any(not 0<=v<=180 for v in initial[:4]) or not 0<=initial[4]<=270
+            or not 27<=initial[5]<=42 or not gap(initial)>=18):
+        raise Stop("Open jaws and clearance for vertical return required")
+    pose = initial
+    lift = []
+    origin = np.asarray(runner.arm.measure(initial)["gripping_point_mm"])
+    if gap(initial)<60:
+        for height in range(8,65,8):
+            try:
+                target = runner.ik(origin+[0,0,height], pose, initial[5])
+            except ValueError as exc:
+                raise Stop("Vertical return unreachable") from exc
+            target[0],target[4],target[5] = initial[0],initial[4],initial[5]
+            span = max(abs(a-b) for a,b in zip(target,pose))
+            if span>5 or not gap(target)>gap(pose):
+                raise Stop("Vertical return does not gain clearance continuously")
+            for q in np.linspace(pose,target,span+1):
+                xy = runner.arm.measure(q)["gripping_point_mm"][:2]
+                if not gap(q)>=gap(pose) or math.dist(xy,origin[:2])>4:
+                    raise Stop("Vertical return leaves the pickup column")
+            lift.append(target)
+            pose = target
+            if gap(pose)>=68:
+                break
+    return lift, home_steps(pose,gap,chunk=8)
 
 
 def supervised_home(runner, reference, initial, before, frame):
@@ -1824,25 +1885,47 @@ def supervised_home(runner, reference, initial, before, frame):
     offsets = board_offsets(reference,before)
     runner.log("home_registration",offsets=offsets)
     check_board_offsets(offsets)
-    path = home_steps(initial,runner.finger_gap)
-    runner.log("empty_home_plan",steps=len(path),measured=initial)
+    lift,path = open_return_plan(runner,initial)
+    runner.log("empty_home_plan",steps=len(lift)+len(path),vertical_steps=lift,measured=initial)
     answer = runner.visual_gate("home",frame,stopped=True,measured=initial)
     if answer.get("action")!="proceed" or answer.get("empty_and_clear") is not True:
         raise Stop("Empty return not confirmed")
     current = runner.rig.read()
     if max(abs(a-b) for a,b in zip(initial,current))>2:
         raise Stop("Return start changed")
-    path = home_steps(current,runner.finger_gap)
+    lift,path = open_return_plan(runner,current)
     check_board_offsets(board_offsets(reference,runner.stream.fresh()[0]))
     if not STOP.is_file() or STOP.stat().st_mtime_ns!=marker:
         raise Stop("Stop marker changed")
     STOP.unlink()
     try:
+        origin = runner.arm.measure(current)["gripping_point_mm"]
+        for target in lift:
+            if time.monotonic()>=runner.deadline:
+                raise Stop("Vertical return timed out")
+            check_board_offsets(board_offsets(reference,runner.stream.fresh()[0]))
+            floor = runner.finger_gap(current)
+            if not all(runner.finger_gap(q)>=floor and
+                       math.dist(runner.arm.measure(q)["gripping_point_mm"][:2],origin[:2])<=6
+                       for q in np.linspace(current,target,9)):
+                raise Stop("Vertical return would lower the gripper")
+            measured = runner.write(target,260)
+            xy = runner.arm.measure(measured)["gripping_point_mm"][:2]
+            if (max(abs(a-b) for a,b in zip(measured,target))>3 or not 27<=measured[5]<=42
+                    or not runner.finger_gap(measured)>=floor or math.dist(xy,origin[:2])>6):
+                raise Stop("Vertical return feedback outside pickup column")
+            current = measured
+        if lift:
+            path = home_steps(current,runner.finger_gap,chunk=8)
         for target in path:
             if time.monotonic()>=runner.deadline:
                 raise Stop("Return timed out")
             check_board_offsets(board_offsets(reference,runner.stream.fresh()[0]))
-            measured = runner.write(target,350)
+            if not all(runner.finger_gap(q)>=60 for q in np.linspace(current,target,12)):
+                raise Stop("Return feedback left the elevated path")
+            runner.transit_tag = "empty_home"
+            measured = runner.write(target,270)
+            current = measured
             if (max(abs(a-b) for a,b in zip(measured,target))>3
                     or not 27<=measured[5]<=42 or not runner.finger_gap(measured)>=60):
                 raise Stop("Return feedback outside limits")
@@ -1906,7 +1989,7 @@ def run(args):
     # Return has no source or destination. The stream still records both cameras.
     source = [320,240] if homing else spec["objects"][name]
     observation_goal = source if homing else spec["relocation"]["pixel"] if "relocation" in spec else spec["pads"][COLORS[name]]
-    with Rig() as rig, FrameStream(args.out, reference, source,
+    with TransitRig() as rig, FrameStream(args.out, reference, source,
                                    observation_goal) as stream, FrameStream(
                                        wrist_folder, reference, source,
                                        observation_goal, wrist=True) as wrist:

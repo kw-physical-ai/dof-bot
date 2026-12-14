@@ -59,8 +59,9 @@ def assess(events,folder,plan,prediction):
     def passed(reason,**fields):
         return dict(action='proceed', reason='One cycle: '+reason, **fields)
     if phase=='home':
-        if (plan['routes'][0]['order']==['home'] and plan['start_joints']==e['measured']
-                and 27<=e['measured'][5]<=42):
+        if (plan['routes'][0]['order']==['home'] and len(plan['start_joints'])==len(e['measured'])==6
+                and max(abs(a-b) for a,b in zip(plan['start_joints'][:5],e['measured'][:5]))<=2
+                and 27<=plan['start_joints'][5]==e['measured'][5]<=42):
             return passed('empty return selected, path checked',empty_and_clear=True)
         return None
     if phase=='prestart':

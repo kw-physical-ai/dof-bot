@@ -54,8 +54,8 @@ class Control:
                     self.message='Pi에 정지 요청 중'
                     threading.Thread(target=self.stop,daemon=True).start()
                 return
-            if action!='run' or set(body)!={'action','generation'}:
-                raise ValueError('실행과 정지만 가능합니다. 화면을 새로고침하세요.')
+            if action not in ('run','home_only') or set(body)!={'action','generation'}:
+                raise ValueError('지원하지 않는 요청입니다. 화면을 새로고침하세요.')
             if self.stopping or self.running or self.generation!=body['generation']:
                 raise ValueError('작업 중이거나 지난 실행 요청입니다.')
             if time.monotonic()-self.last_view>3 or time.monotonic()-self.last_pair>1.4:
@@ -64,7 +64,7 @@ class Control:
             self.cancelled=False
             self.generation=secrets.token_hex(12)
             self.message='기본 자세와 복귀 경로 검사 중'
-            threading.Thread(target=self.run,daemon=True).start()
+            threading.Thread(target=self.run,args=(action,),daemon=True).start()
 
     def stop(self):
         try:
@@ -83,10 +83,11 @@ class Control:
                 with self.lock:
                     peer.sendall(b'active\n' if self.active() else b'stop\n')
 
-    def run(self):
+    def run(self,action="run"):
         result='실행 실패 · Pi와 관절 상태를 확인하세요.'
         try:
-            for mode in ('home','run'):
+            stages=('home',) if action=='home_only' else ('home','run')
+            for mode in stages:
                 with self.lock:
                     if not self.active():
                         result='자동 실행 중단 · 제어 연결을 확인하세요.'
@@ -96,7 +97,7 @@ class Control:
                 ok,result=self.stage(mode)
                 if not ok:
                     return
-            result='3종 이송 완료'
+            result='기본자세 복귀 완료' if action=='home_only' else '3종 이송 완료'
         finally:
             with self.lock:
                 self.running=False
