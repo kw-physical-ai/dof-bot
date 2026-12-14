@@ -86,6 +86,35 @@ def empty_after_miss(folder, e, gray):
     return True
 
 
+def paper_center(camera, event, alignment, tips, segment, decision):
+    from local_jaws import centers
+    from test1_metric_plan import camera_point
+    from test1_auto import project
+    q=event["measured"]
+    if not 35<=q[5]<=42 or event.get("full_close_gap_mm",0)<6:
+        return None
+    seen=np.asarray(tips,float)
+    expected=centers(camera,q)
+    if seen.shape!=(2,2) or not np.isfinite(seen).all():
+        return None
+    # Carry the observed midpoint residual onto the calibrated closing point.
+    residual=seen.mean(axis=0)-expected.mean(axis=0)
+    z=alignment["grip_mm"][2]
+    src=np.asarray(alignment["grip_px"])+residual
+    dst=project([*alignment["target_mm"][:2],z],camera)
+    delta=camera_point(dst,z,camera)[:2]-camera_point(src,z,camera)[:2]
+    distance=float(np.linalg.norm(delta))
+    if not math.isfinite(distance) or distance>12:
+        return None
+    decision["center_error_mm"]=round(distance,2)
+    if distance<=4:
+        return decision
+    if any(r["event"]=="visual_target" for r in segment):
+        return None
+    return dict(action="adjust",reason="paper center offset",center_error_mm=round(distance,2),
+                fingers=src.tolist(),pickup=np.asarray(dst).tolist())
+
+
 def assess(events,folder,plan,prediction):
     e = events[-1]
     phase, name = e['phase'], e.get('material')
@@ -146,14 +175,20 @@ def assess(events,folder,plan,prediction):
             from local_jaws import follow_clip
             clip=follow_clip(folder,segment,plan['camera_override'],image,alignment)
             if clip:
-                return passed('both jaw patches tracked through descent',texture_delta=shift,trajectory=clip,
+                decision=passed('both jaw patches tracked through descent',texture_delta=shift,trajectory=clip,
                               local_tips=[dict(xy=np.rint(pt).astype(int).tolist()) for pt in clip['xy']])
+                if phase=='preclose' and name=='paper':
+                    return paper_center(plan['camera_override'],e,alignment,clip['xy'],segment,decision)
+                return decision
         if phase=='preclose' and name in ('paper','vinyl'):
             from local_jaws import follow_to_close
             tracked=follow_to_close(folder,segment,plan['camera_override'],image,alignment)
             if tracked:
-                return passed('two jaw patches followed through descent with stable target',
+                decision=passed('two jaw patches followed through descent with stable target',
                               texture_delta=shift,local_tips=tracked)
+                if name=='paper':
+                    return paper_center(plan['camera_override'],e,alignment,[t['xy'] for t in tracked],segment,decision)
+                return decision
         if not alignment['aligned']:
             from local_jaws import track
             local=track(folder,segment,plan['camera_override'],ref,image,alignment)

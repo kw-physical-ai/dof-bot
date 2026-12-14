@@ -416,7 +416,10 @@ def _supervise(stream, stage, process):
                 answer = dict(action="stop",reason=reason)
                 print("단계 · 자동 정지 ·",reason,info.get("message",score)[:130],flush=True)
         else:
-            print("단계 ·",material,label,"· 자동 판정",flush=True)
+            detail="자동 판정"
+            if "center_error_mm" in answer:
+                detail=f"중심 오차 {answer['center_error_mm']:.1f} mm · "+("위치 재보정" if answer["action"]=="adjust" else "닫기")
+            print("단계 ·",material,label,"·",detail,flush=True)
         response = "review-"+name+".json"
         if e["response"] != response:
             raise ValueError("Unexpected review file")
