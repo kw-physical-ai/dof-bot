@@ -378,6 +378,12 @@ def _supervise(stream, stage, process):
                 raise ValueError("Truncated clip")
             (folder/"frames.mjpeg").write_bytes(clip)
             (folder/"frames.jsonl").write_text("".join(json.dumps(dict(r,offset=r["offset"]-start))+"\n" for r in rows))
+        if e["phase"]=="preclose" and e.get("material")=="vinyl":
+            from local_jaws import descent_interval
+            start=max((i for i,r in enumerate(events) if r["event"]=="acquire"),default=len(events))
+            bounds=descent_interval(events[start:])
+            if bounds:
+                fetch_lift_view(path,folder/"descent"/name,"",*bounds)
         from run_policy import evaluate
         from web_review import cycle_active
         answer = evaluate(events,folder,plan,prediction)

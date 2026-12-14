@@ -88,9 +88,24 @@ def track(folder, segment, camera, ref, current, alignment):
         scores[max(j-4,0):j+5,max(i-4,0):i+5]=-1
         delta=np.array([i-11,j-11])
         obs=np.array([u,v])+delta
-        if (score<.8 or score-scores.max()<.06 or np.linalg.norm(delta)>7
-                or current[obs[1],obs[0]]>=85):
+        if score<.8 or score-scores.max()<.06 or current[obs[1],obs[0]]>=85:
             return None
+        if np.linalg.norm(delta)>7:
+            # A change of wrist pitch moves the visible patch relative to the link centre.
+            # Require a second scale and a unique reverse match for a vinyl observation.
+            if (ac['material']!='vinyl' or e['phase']!='descent' or score<.92
+                    or np.linalg.norm(delta)>13 or alignment['lateral_mm']>4
+                    or min(x,y,639-x,479-y)<22 or i in (0,22) or j in (0,22)):
+                return None
+            ox,oy=obs
+            for texture,area,expected in (
+                (opened[y-11:y+12,x-11:x+12],current[v-22:v+23,u-22:u+23],delta),
+                (current[oy-11:oy+12,ox-11:ox+12],opened[y-22:y+23,x-22:x+23],(0,0))):
+                votes=cv2.matchTemplate(area,texture,cv2.TM_CCOEFF_NORMED)
+                _,peak,_,(a,b)=cv2.minMaxLoc(votes)
+                votes[max(b-4,0):b+5,max(a-4,0):a+5]=-1
+                if peak<.9 or peak-votes.max()<.06 or math.dist((a-11,b-11),expected)>2:
+                    return None
         result.append(dict(xy=obs.tolist(),delta=delta.tolist(),score=round(score,3)))
     if math.dist(result[0]['delta'],result[1]['delta'])>5:
         return None
@@ -98,3 +113,156 @@ def track(folder, segment, camera, ref, current, alignment):
     if np.linalg.norm(spread-(predicted[0]-predicted[1]))>15:
         return None
     return result
+
+
+def follow_to_close(folder, segment, camera, current, alignment):
+    """Follow two previously measured jaw patches into the last stationary frame."""
+    ac,e=segment[0],segment[-1]
+    if (e.get('phase')!='preclose' or ac['material'] not in ('paper','vinyl')
+            or e['material']!=ac['material'] or alignment.get('lateral_mm',math.inf)>4
+            or e.get('full_close_gap_mm',0)<6 or not 35<=e['measured'][5]<=42):
+        return None
+    decisions=[(i,r) for i,r in enumerate(segment) if r['event']=='visual_decision' and r['phase']=='descent']
+    if not decisions:
+        return None
+    i,decision=decisions[-1]
+    tips=decision.get('local_tips')
+    if decision.get('action')!='proceed' or not tips or len(tips)!=2:
+        return None
+    prior=next(r for r in reversed(segment[:i]) if r['event']=='visual_review')
+    if (prior['frame']!=decision['frame'] or prior['material']!=ac['material']
+            or prior['phase']!='descent' or Path(prior['frame']).name!=prior['frame']
+            or any(r['event'] in ('contact','grip','acquire','fingers') for r in segment[i+1:])):
+        return None
+    q,now=prior['measured'],e['measured']
+    if (max(abs(q[j]-now[j]) for j in (0,4,5))>2 or
+            max(abs(a-b) for a,b in zip(prior['proposed'][:5],now[:5]))>3):
+        return None
+    old=cv2.imread(str(folder/prior['frame']),0)
+    if old is None or old.shape!=current.shape:
+        return None
+    src,dst=centers(camera,q),centers(camera,now)
+    result=[]
+    for start,goal,tip in zip(src,dst,tips):
+        x,y=tip['xy']
+        u,v=np.rint([x,y]+(goal-start)).astype(int)
+        if min(x,y,639-x,479-y)<11 or min(u,v,639-u,479-v)<22:
+            return None
+        offsets=[]
+        for radius in (9,11):
+            pad=radius+11
+            patch=old[y-radius:y+radius+1,x-radius:x+radius+1]
+            scene=current[v-pad:v+pad+1,u-pad:u+pad+1]
+            scores=cv2.matchTemplate(scene,patch,cv2.TM_CCOEFF_NORMED)
+            _,score,_,(j,k)=cv2.minMaxLoc(scores)
+            scores[max(k-4,0):k+5,max(j-4,0):j+5]=-1
+            delta=np.array([j-11,k-11])
+            obs=np.array([u,v])+delta
+            if (score<.8 or score-scores.max()<.06 or np.linalg.norm(delta)>7
+                    or current[obs[1],obs[0]]>=85):
+                return None
+            offsets.append(delta)
+        if math.dist(*offsets)>2:
+            return None
+        result.append(dict(xy=obs.tolist(),delta=delta.tolist(),score=round(score,3)))
+    if math.dist(result[0]['delta'],result[1]['delta'])>5:
+        return None
+    # Compare the axis of closure at finger height, not the apparent width on the board.
+    observed=np.array([t['xy'] for t in result])
+    spread=observed[0]-observed[1]
+    if np.linalg.norm(spread-(dst[0]-dst[1]))>15 or np.linalg.norm(spread)<35:
+        return None
+    center=np.asarray(alignment['grip_px'])
+    side=(observed-center) @ (spread/np.linalg.norm(spread))
+    if side[0]<15 or side[1]>-15:
+        return None
+    return result
+
+
+def descent_interval(segment):
+    start=next((r for r in reversed(segment) if r['event']=='visual_decision'
+                and r.get('phase')=='descent' and r.get('action')=='proceed'),None)
+    if not start or not start.get('local_tips'):
+        return None
+    lo,hi=start['camera_frame'],segment[-1]['overhead_image_index']
+    if 0<lo<hi<=lo+300:
+        return lo,hi
+
+
+def follow_clip(folder, segment, camera, current, alignment):
+    """Use the actual intervening frames for long vinyl descents."""
+    from lift_motion import read_clip
+    interval=descent_interval(segment)
+    if not interval or segment[0]['material']!='vinyl' or alignment.get('lateral_mm',math.inf)>6:
+        return None
+    e=segment[-1]
+    if e['phase']!='preclose' or not 35<=e['measured'][5]<=42 or e.get('full_close_gap_mm',0)<6:
+        return None
+    i=max(i for i,r in enumerate(segment) if r['event']=='visual_decision' and r.get('phase')=='descent')
+    start=segment[i]
+    prior=next(r for r in reversed(segment[:i]) if r['event']=='visual_review')
+    if (start['frame']!=prior['frame'] or start.get('action')!='proceed' or
+            any(r['event'] in ('contact','grip','acquire','fingers') for r in segment[i+1:])
+            or max(abs(a-b) for a,b in zip(prior['proposed'][:5],e['measured'][:5]))>3):
+        return None
+    root=folder/'descent'/e['frame']
+    if not root.is_dir():
+        return None
+    prev=cv2.imread(str(folder/prior['frame']),0)
+    tips=np.float32([t['xy'] for t in start['local_tips']])
+    if prev is None or tips.shape!=(2,2):
+        return None
+    initial=tips.copy()
+    count=0
+    for frame in read_clip(root,*interval):
+        # A highlight may obscure one sample. Require a majority on each jaw
+        # to agree on the same movement in both directions.
+        grid=np.float32([(x,y) for x in (-4,0,4) for y in (-4,0,4)])
+        points=(tips[:,None,:]+grid).reshape(-1,2)
+        steps=None
+        for size in (21,15,27):
+            opts=dict(winSize=(size,size),maxLevel=2)
+            nxt,ok,err=cv2.calcOpticalFlowPyrLK(prev,frame,points,None,**opts)
+            if not np.isfinite(nxt).all():
+                return None
+            back,rev,_=cv2.calcOpticalFlowPyrLK(frame,prev,nxt,None,**opts)
+            good=(ok & rev).ravel().astype(bool) & (err.ravel()<16)
+            good &= np.linalg.norm(points-back,axis=1)<1.5
+            moves=(nxt-points).reshape(2,9,2)
+            candidates=[]
+            for index,use in enumerate(good.reshape(2,9)):
+                if use.sum()<5:
+                    break
+                step=np.median(moves[index,use],axis=0)
+                if np.linalg.norm(step)>10 or (np.linalg.norm(moves[index,use]-step,axis=1)<1.5).sum()<5:
+                    break
+                candidates.append(step)
+            if len(candidates)==2:
+                steps=np.asarray(candidates)
+                break
+        if steps is None:
+            return None
+        tips+=steps
+        if np.any(tips<16) or np.any(tips>np.array([623,463])):
+            return None
+        prev=frame
+        count+=1
+    if count<4 or count!=interval[1]-interval[0]+1 or cv2.absdiff(prev,current).mean()>2:
+        return None
+    dst=centers(camera,e['measured'])
+    src=centers(camera,prior['measured'])
+    actual=tips-initial
+    expected=dst-src
+    spread=tips[0]-tips[1]
+    if (np.linalg.norm(spread)<35 or np.linalg.norm(spread-(dst[0]-dst[1]))>15
+            or np.linalg.norm(actual[0]-actual[1]-(expected[0]-expected[1]))>10
+            or np.any(np.sum(actual*expected,axis=1)<=0)
+            or np.any(np.linalg.norm(actual-expected,axis=1)>20)):
+        return None
+    side=(tips-np.array(alignment['grip_px']))@(spread/np.linalg.norm(spread))
+    if side[0]<15 or side[1]>-15:
+        return None
+    for x,y in np.rint(tips).astype(int):
+        if current[y,x]>=85 or (current[y-5:y+6,x-5:x+6]<85).sum()<45:
+            return None
+    return dict(frames=count,xy=tips.round(1).tolist())

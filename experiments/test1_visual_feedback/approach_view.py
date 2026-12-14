@@ -35,7 +35,7 @@ def sample(reference, current, point):
 
 def match(reference, current, point, material=None):
     shift = central_match(reference, current, point)
-    if shift is not None or material != 'paper':
+    if shift is not None or material not in ('paper','vinyl'):
         return shift
     # A jaw can cover the centre. Require agreement across distinct folds,
     # including patches near the original pickup, rather than the board alone.
