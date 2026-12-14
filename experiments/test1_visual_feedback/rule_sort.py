@@ -1971,7 +1971,7 @@ def supervised_home(runner, reference, initial, before, frame):
     reopen = wide or 173<=initial[5]<=177
     def planned(q):
         if reopen:
-            if wide and (q[1]<150 or not 14<=q[5]<27 or runner.finger_gap([*q[:5],30])<100):
+            if wide and (q[1]<150 or not 14<=q[5]<27 or runner.finger_gap([*q[:5],30])<60 or runner.arm.measure([*q[:5],30])["lowest_finger_mm"]<150):
                 raise Stop("Wide jaw normalization requires elevated pose")
             if not wide and min(runner.finger_gap([*q[:5],j]) for j in range(30,q[5]+1))<18:
                 raise Stop("Insufficient clearance to reopen")
