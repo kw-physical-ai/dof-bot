@@ -16,6 +16,7 @@ import cv2
 import numpy as np
 
 from wrist_center import trial_observation
+from grasp73 import approach_hint, combine
 
 ROOT = Path(__file__).resolve().parent
 TITLE = "DOFBOT | Overhead + wrist | Q stops"
@@ -217,11 +218,16 @@ from pathlib import Path
 from fusion49 import evaluate
 torch.set_num_threads(4)
 model = Path("models/fusion49.pt")
-torch.load(model, map_location="cpu", weights_only=True)
+payload = torch.load(model, map_location="cpu", weights_only=True)
+if Path("models/evaluation.json").exists():
+    from fusion49 import encoder
+    kwargs = dict(cached=(payload, encoder(payload["encoder"])))
+else:
+    kwargs = {}
 print("ready", flush=True)
 for line in sys.stdin:
     folder, attempt = json.loads(line)
-    print(json.dumps(evaluate(model,Path(folder),attempt)), flush=True)
+    print(json.dumps(evaluate(model,Path(folder),attempt,**kwargs)), flush=True)
 """
 
 
@@ -262,10 +268,23 @@ def score_lift(process, folder, events):
         raise ValueError("Unexpected model material")
     if not result["wrist_used"]:
         raise ValueError("Missing wrist data")
+    return result
+
+
+def display_lift(folder, result, event, flow):
+    if flow is not None:
+        value, tracks = flow
+        name = result["material"]
+        image = result["score"] if name == "paper" else result["material_check"]
+        hint = combine(name, image, value, tracks)
+        result.update(advisory=hint, flow_score=value, flow_tracks=tracks)
+        message = f"73 {hint} | image {image:+.2f} flow {value:+.2f} | verify visually"
+    else:
+        aux = f" | check {result['material_check']:+.2f}" if 'material_check' in result else ""
+        message = f"Model {result['score']:+.2f}{aux} | {result['verdict']} | verify visually"
     with (folder/"predictions.jsonl").open("a") as out:
-        print(json.dumps(dict(result,frame=events[-1]["frame"])),file=out)
-    aux = f" | check {result['material_check']:+.2f}" if 'material_check' in result else ""
-    return f"Model {result['score']:+.2f}{aux} | {result['verdict']} | verify visually"
+        print(json.dumps(dict(result,frame=event["frame"])),file=out)
+    return message
 
 
 def fetch_lift_view(path, dest, prefix, lo, hi):
@@ -320,9 +339,7 @@ def motion_score(path, folder, events, weights):
     value = lift_motion.score(weights[lift["material"]]["weights"],data)
     with (folder/"motion.jsonl").open("a") as log:
         print(json.dumps(dict(data,frame=lift["frame"],score=value)),file=log)
-    if data["tracks"] < 8 or abs(value) < .15:
-        return "flow uncertain"
-    return f"flow {value:+.2f}"
+    return value, data["tracks"]
 
 
 def supervise(stream, stage, process):
@@ -336,6 +353,8 @@ def _supervise(stream, stage, process):
     (folder/"wrist").mkdir(parents=True)
     weights_path = Path(os.environ.get("BUNDLE","."))/"models/motion.json"
     weights = json.loads(weights_path.read_text()) if weights_path.is_file() else None
+    bias_file = weights_path.with_name("bias.json")
+    bias = json.loads(bias_file.read_text()) if bias_file.is_file() else None
     events, path, release, success = [], None, None, False
     lift_score = None
     for line in stream:
@@ -373,6 +392,9 @@ def _supervise(stream, stage, process):
             lift_score = None
             continue
         score = ""
+        if (bias and e["phase"] == "descent" and e.get("material") == "plastic"
+                and "proposed" in e):
+            score = approach_hint(bias,e["proposed"])
         if e["phase"] == "wrist_center":
             first, second = e["wrist_pair"]
             if first == second or second != name:
@@ -388,9 +410,15 @@ def _supervise(stream, stage, process):
                     from concurrent.futures import ThreadPoolExecutor
                     with ThreadPoolExecutor(1) as pool:
                         motion = pool.submit(motion_score,path,folder,events,weights)
-                        lift_score = score_lift(process,folder,events) + " | " + motion.result()
+                        result = score_lift(process,folder,events)
+                        flow = motion.result()
+                        lift_score = display_lift(folder,result,e,flow if bias else None)
+                        if not bias:
+                            lift_score += (" | flow uncertain" if flow[1] < 8 or abs(flow[0]) < .15
+                                           else f" | flow {flow[0]:+.2f}")
                 else:
-                    lift_score = score_lift(process,folder,events)
+                    result = score_lift(process,folder,events)
+                    lift_score = display_lift(folder,result,e,None)
             score = lift_score
         if e["phase"] == "placement":
             # Copy only the indexed contact window over the LAN.
@@ -424,7 +452,7 @@ def stop():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode",choices=("check","run","stop","wrist","alignment"),nargs="?",default="check")
+    parser.add_argument("mode",choices=("check","run","stop","wrist","alignment","replay"),nargs="?",default="check")
     mode = parser.parse_args().mode
     config = Path(os.environ["FIELD"])/"sort3-local.json"
     settings = json.loads(config.read_text())
@@ -433,8 +461,12 @@ def main():
     if mode=="stop":
         stop()
         return
+    with (Path(os.environ["FIELD"])/".sort3.lock").open("a") as lock:
+        run_locked(mode,settings,lock)
+
+
+def run_locked(mode,settings,lock):
     field = Path(os.environ["FIELD"])
-    lock = (field/".sort3.lock").open("a")
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
@@ -443,6 +475,10 @@ def main():
     bundle = Path(os.environ["BUNDLE"])
     os.environ["PYTHONPATH"] = os.pathsep.join([str(data/settings["RELEASE"]),str(data/settings["RELEASE"]/"school_pdf")])
     sys.path.insert(0,str(field))
+    if mode == "replay":
+        from replay73 import replay
+        replay(data, bundle, worker, response)
+        return
     import test1 as t
     cfg = {**t.DEFAULTS,**(json.loads(t.CONFIG.read_text()) if t.CONFIG.exists() else {})}
     if cfg["pi_host"]!=os.environ["PI"] or cfg["pi_runtime_root"]!="/home/pi/test1-work-runtime":
@@ -454,7 +490,10 @@ def main():
     t.SSH_OPTS += ["-oStrictHostKeyChecking=yes","-oHostKeyAlias="+os.environ["KEY_ALIAS"]]
     t.load = lambda:cfg
     t.latest_release = lambda cfg:rel
-    remote("cd "+rel+" && sha256sum -c --quiet MANIFEST.sha256")
+    try:
+        remote("cd "+rel+" && sha256sum -c --quiet MANIFEST.sha256")
+    except (sp.CalledProcessError, sp.TimeoutExpired) as exc:
+        raise SystemExit("Pi 연결 또는 배포본 검증 실패. 모터 명령 없음. 오프라인 확인은 ./Sort3.command replay") from exc
     t.cmd_check(None)
     if t.runner_pid(cfg) or t.ssh(cfg, "test -f /tmp/test1_paper_live.stop && echo yes || echo no") != "yes":
         sys.exit("Pi가 정지 상태가 아닙니다. 실행을 중단합니다.")
@@ -476,6 +515,12 @@ def main():
     env = dict(os.environ,MODEL=settings.get("MODEL",str(bundle/"models/sorter49.npz")))
     if (bundle/"models/checks.json").is_file():
         env["MODEL"] = str(bundle/"models/sorter49.npz")
+    if (bundle/"models/evaluation.json").exists() or bundle.name == "DOFBOT-73":
+        for filename in ("motion.json", "bias.json", "evaluation.json", "checks.json"):
+            json.loads((bundle/"models"/filename).read_text())
+        env["MODEL"] = str(bundle/"models/sorter49.npz")
+        env["PAD_REFERENCE"] = str(bundle/"models/registered_board.jpg")
+        print("DOFBOT-73 | 종이 → 비닐 → 페트병 | 영상 확인 후 이송")
     print("두 카메라에서 세 물체와 색종이를 찾고 있습니다.", flush=True)
     proc = sp.run(["bash","host_cycle.sh","wrist" if mode=="wrist" else "batch"],env=env,stdout=sp.PIPE,text=True)
     if proc.returncode and "Arm not stopped in observation pose" in proc.stdout:

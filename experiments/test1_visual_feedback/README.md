@@ -2,7 +2,7 @@
 
 [최종 발표 수치와 재현 방법](evidence/r17/README.md) · [수집·학습·실물 검증 기록](EXPERIMENTS_KO.md) · [3종 실행과 정지](SORT3_KO.md)
 
-`./Sort3.command check` · `./Sort3.command run`
+[DOFBOT-73 오프라인 학습 및 검증](evidence/model73/README.md) · `./Sort3.command replay` · `./Sort3.command check` · `./Sort3.command run`
 
 [Mac에서 인식·학습하고 Pi에서 두 카메라와 로봇팔을 제어하는 실행 절차](HOST_PI_KO.md)
 

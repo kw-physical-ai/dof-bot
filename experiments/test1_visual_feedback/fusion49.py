@@ -76,8 +76,8 @@ def stats(y,s):
                 tn=int((~truth&~pred).sum()),fp=int((~truth&pred).sum()),fn=int((truth&~pred).sum()))
 
 
-def train(dataset, output):
-    net = encoder()
+def train(dataset, output, *, encoder_state=None):
+    net = encoder(encoder_state)
     rows = list(map(json.loads,(dataset/'grasp-index.jsonl').read_text().splitlines()))
     xx, paired, hog = [], [], []
     arm = JawClampedArm()
@@ -134,8 +134,12 @@ def train(dataset, output):
     output.with_suffix('.json').write_text(json.dumps(report,indent=2))
 
 
-def evaluate(path,trial,attempt=1):
-    payload=torch.load(path,map_location='cpu',weights_only=True)
+def evaluate(path,trial,attempt=1, *, cached=None):
+    if cached is None:
+        payload=torch.load(path,map_location='cpu',weights_only=True)
+        net=encoder(payload['encoder'])
+    else:
+        payload,net=cached
     events=logs(trial)
     indices=[i for i,e in enumerate(events) if e['event']=='grip']
     if not 1<=attempt<=len(indices):
@@ -153,7 +157,7 @@ def evaluate(path,trial,attempt=1):
     camera=load(trial.parent/'plan.json')['camera_override']
     if not all(p.is_file() for p in wrist):
         wrist=None
-    x=encode(encoder(payload['encoder']),paths,wrist,camera,name)
+    x=encode(net,paths,wrist,camera,name)
     score=float(x@payload['weights'])
     chosen=score
     evidence = {}

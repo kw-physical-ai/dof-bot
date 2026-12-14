@@ -155,7 +155,7 @@ class PairedFrameTests(TestCase):
                 events.append(json.dumps(dict(event=kind,frame=name,phase='lift',
                                               response='review-'+name+'.json')))
         with TemporaryDirectory() as tmp, patch('sort3.download_pair') as pairs, \
-             patch('sort3.score_lift',return_value='lift') as score, \
+             patch('sort3.score_lift',return_value=dict(score=.4,verdict='lift')) as score, \
              patch('sort3.motion_score',return_value='motion'), patch('sort3.remote'), \
              patch('sort3.review',return_value={'action':'stop'}) as review:
             root=Path(tmp)
@@ -213,3 +213,56 @@ class OrderTests(TestCase):
                 with patch("sim.blue_clearance.camera_point",
                            side_effect=lambda pixel,z,cam: np.array([223,y,z])):
                     self.assertEqual(blue_interference(plan), expected)
+
+
+class OfflineUpgradeTests(TestCase):
+    def test_dual_camera_disagreement(self):
+        from grasp73 import combine
+        for m in ('plastic','vinyl'):
+            self.assertEqual(combine(m,.8,.5,15),'lift')
+            self.assertEqual(combine(m,-.5,-.3,20),'miss')
+            for x,y,n in ((.8,-.4,30),(.2,.1,30),(.6,.7,7),(.01,.4,20),(float('nan'),.8,20)):
+                self.assertEqual(combine(m,x,y,n),'review')
+
+    def test_bias_requires_similar_independent_trials(self):
+        from grasp73 import residual
+        pose=[92,55,58,12,103,30]
+        sample=pose[:5]+[-1,1,0,0,-1]
+        trials={'one':[sample]*10,'two':[sample]}
+        self.assertIsNone(residual(trials,pose))
+        trials['three']=[sample]
+        self.assertEqual(residual(trials,pose).tolist(),sample[5:])
+        self.assertIsNone(residual(trials,[105,*pose[1:]]))
+        self.assertIsNone(residual(trials,pose[:5]+[147]))
+
+    def test_prediction_is_never_approval(self):
+        from sort3 import display_lift
+        with TemporaryDirectory() as tmp:
+            e = dict(phase='lift',material='plastic',frame='x.jpg')
+            r = dict(material='plastic',material_check=.4,score=-.3,verdict='review',
+                     motion_enabled=False,requires_review=True)
+            display_lift(Path(tmp),r,e,(.8,18))
+            row = json.loads((Path(tmp)/'predictions.jsonl').read_text())
+            self.assertEqual(row['advisory'],'lift')
+            self.assertFalse(row['motion_enabled'])
+            self.assertTrue(row['requires_review'])
+            self.assertIsNone(decision(e,-1,[],None))
+
+    def test_missing_pi_never_launches_motion(self):
+        from unittest.mock import patch
+        import os, subprocess, sys, types
+        import sort3
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            settings = dict(PI='pi@example.invalid', KEY_ALIAS='test', RELEASE='1'*16)
+            (root/'sort3-local.json').write_text(json.dumps(settings))
+            client = types.SimpleNamespace(
+                CONFIG=root/'config.json', SSH_OPTS=[],
+                DEFAULTS=dict(pi_host=settings['PI'],pi_runtime_root='/home/pi/test1-work-runtime'))
+            with patch.dict(os.environ, FIELD=tmp,DATA=tmp,BUNDLE=tmp), \
+                 patch.dict(sys.modules, test1=client), patch.object(sys, 'path', sys.path.copy()), \
+                 patch.object(sys,'argv',['sort3.py','run']), patch('sort3.launch') as launch, \
+                 patch('sort3.remote', side_effect=subprocess.TimeoutExpired('ssh',1)):
+                with self.assertRaisesRegex(SystemExit,'Pi 연결'):
+                    sort3.main()
+                launch.assert_not_called()
