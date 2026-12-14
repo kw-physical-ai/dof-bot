@@ -912,10 +912,13 @@ class RuleRunner(Runner):
         return kind, measured
 
     def choose_pitch(self, xyz, seed, jaw):
-        # Use the same free-pitch IK as check_hover for paper observation.
-        # plan_grasp independently solves the subsequent descent.
         if self.active_grasp == "paper":
-            return None
+            view = paper_view(self, xyz, seed, jaw)
+            if view is None:
+                return None
+            pitch, self.hov, pose = view
+            self.log("paper_view", pitch=pitch, hover_mm=self.hov, target=pose)
+            return pitch
         return super().choose_pitch(xyz, seed, jaw)
 
     def locate_fingers(self, q, tag):
@@ -1016,9 +1019,33 @@ def route(start, points, pads):
     return [{"distance_mm": round(travel, 1), "order": order}]
 
 
+def paper_view(runner, xyz, seed, jaw):
+    """Prefer a downward view with room for the jaw measurement and descent."""
+    for pitch, height in ((155,40.), (150,50.), (150,40.)):
+        try:
+            top = runner.ik_pitch([*xyz[:2], xyz[2]+height], seed, jaw, pitch)
+            if min(top[1:4]) < 3 or min(runner.finger_gap([*top[:5],j]) for j in (jaw,65,95)) < 35:
+                continue
+            prev = top
+            for dz in np.linspace(height, 0, 1+int(height/5))[1:]:
+                nxt = runner.ik_pitch([*xyz[:2], xyz[2]+dz], prev, jaw, pitch)
+                if max(abs(a-b) for a,b in zip(prev[:4],nxt[:4])) > 10 or runner.finger_gap(nxt)<15:
+                    break
+                prev = nxt
+            else:
+                return pitch, height, top
+        except ValueError:
+            continue
+    return None
+
+
 def check_hover(runner, name, xyz):
     seed = min(GRASP_HISTORY[name], key=lambda pose: math.dist(
         runner.arm.measure([*pose, 30])["gripping_point_mm"][:2], xyz[:2]))
+    if name == "paper":
+        view = paper_view(runner, xyz, seed, APPROACH_JAW)
+        if view is not None:
+            return view[2]
     if name == "plastic":
         seed = [*seed[:4], BOTTLE_EXTERIOR_WRIST]
     for height in (HOVER, 40.0, 25.0):
