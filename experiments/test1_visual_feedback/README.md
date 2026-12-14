@@ -1,5 +1,7 @@
 # DOFBOT Test1 visual feedback
 
+[팀 보고서 작성 가이드](REPORT_GUIDE_KO.md) · [실험 로그·카메라 비교·프레임별 분석](evidence/wrist75/README.md)
+
 [최종 발표 수치와 재현 방법](evidence/r17/README.md) · [수집·학습·실물 검증 기록](EXPERIMENTS_KO.md) · [3종 실행과 정지](SORT3_KO.md)
 
 [DOFBOT-73 오프라인 학습 및 검증](evidence/model73/README.md) · `./Sort3.command replay` · `./Sort3.command check` · `./Sort3.command run`
