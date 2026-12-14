@@ -88,16 +88,19 @@ def finger_support(reference,current,cam,q):
 def check_alignment(reference, current, cam, ac, event):
     from approach_view import match
     shift=match(reference,current,ac['pixel'])
+    tips=visible_fingers(reference,current,cam,event['measured'])
     if shift is None:
-        return dict(aligned=False,message='목표 가림 · 수평 차이 미확인')
+        return dict(aligned=False,tips=tips,message='목표 가림 · 수평 차이 미확인 · '+finger_text(tips))
     point=np.add(ac['pixel'],shift)
     row=estimate(cam,event['measured'],point,ac['material'])
     support=finger_support(reference,current,cam,event['measured'])
     row['support']=support
-    supported=len(support)==2 and min(support)>=.2
+    row['tips']=tips
+    supported=(len(support)==2 and min(support)>=.2 and
+               len(tips)==2 and all(t['ok'] for t in tips))
     row['aligned']=bool(supported and row['inside_calibration'] and row['lateral_mm']<=10
                         and math.hypot(*shift)<=4)
-    row['message']=text(row)+('' if supported else ' · 두 손끝 일치 미확인')
+    row['message']=text(row)+' · '+finger_text(tips)
     return row
 
 
@@ -108,3 +111,90 @@ def checkpoint(folder,plan,ac,event):
     with (folder/'alignment.jsonl').open('a') as out:
         print(json.dumps(dict(frame=event['frame'],material=ac['material'],**result),ensure_ascii=False),file=out)
     return result
+
+
+def visible_fingers(reference, current, cam, q, overlay=None):
+    """Exclude projected occluders and count offscreen area against each finger."""
+    from sim.camera_layout import links
+    rot = np.float64(cam['camera_rvec'])
+    trans = np.float64(cam['camera_tvec_mm']).reshape(3)
+    forward = cv2.Rodrigues(rot)[0][2]
+    parts = {}
+    for name, points in links(geometry(), q):
+        depth = points @ forward + trans[2]
+        if depth.min() <= 0:
+            return []
+        uv = cv2.projectPoints(points.copy(), rot, trans, np.float64(cam['camera_matrix']),
+                               np.float64(cam['distortion']))[0].reshape(-1, 2)
+        parts[name] = depth, np.rint(uv).astype(np.int32)
+    delta = (current < 85) & (reference.astype(np.int16)-current > 38)
+    silhouette = np.zeros(current.shape, np.uint8)
+    for _, pts in parts.values():
+        cv2.fillConvexPoly(silhouette, cv2.convexHull(pts), 1)
+    results = []
+    for name in ('Rlink2_Link', 'Llink2_Link'):
+        depth, uv = parts[name]
+        hull = cv2.convexHull(uv)
+        area = max(cv2.contourArea(hull), 1.)
+        mask = np.zeros(current.shape, np.uint8)
+        cv2.fillConvexPoly(mask, hull, 1)
+        original = cv2.countNonZero(mask)
+        for other, (z, pts) in parts.items():
+            if other != name:
+                front = pts[z < depth.mean()]
+                if len(front) >= 3:
+                    cv2.fillConvexPoly(mask, cv2.convexHull(front), 0)
+        count = cv2.countNonZero(mask)
+        visible = min(1., count / max(original, area))
+        support = float(delta[mask > 0].mean()) if count > 60 else 0.
+        ok = visible >= .2 and support >= .2
+        shift = tip_shift(mask, silhouette, delta) if visible >= .2 else None
+        # A confident displaced silhouette vetoes a misleading dark overlap.
+        # Never convert a single tip's displacement into an actuator correction.
+        if shift is not None and math.hypot(*shift) > 10:
+            ok = False
+        results.append(dict(shift_px=shift, visible=round(visible, 3),
+                            support=round(support, 3), ok=bool(ok)))
+        if overlay is not None:
+            contours = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]
+            cv2.drawContours(overlay, contours, -1, (70,220,100) if ok else (50,90,255), 1)
+            if shift is not None:
+                cv2.drawContours(overlay, contours, -1, (255,80,225), 1, offset=tuple(shift))
+    return results
+
+
+def finger_text(tips):
+    if len(tips) != 2:
+        return '손끝 투영 미확인'
+    visibility = ' / '.join(f"{t['visible']:.0%}" for t in tips)
+    offsets = [t['shift_px'] for t in tips if t['shift_px'] is not None]
+    diff = ' / '.join(f'{u:+d},{v:+d}' for u,v in offsets)
+    extra = f' · 윤곽 Δxy {diff} px' if diff else ''
+    return f"손끝 노출 추정 {visibility} · 영상 일치 {sum(t['ok'] for t in tips)}/2{extra}"
+
+
+def tip_shift(mask, silhouette, dark, radius=32):
+    """Match a visible finger and its exterior halo. Diagnostic pixels only."""
+    x, y, w, h = cv2.boundingRect(mask)
+    margin = 6
+    h0, w0 = mask.shape
+    if min(x, y, w0-x-w, h0-y-h) <= margin or w*h < 60:
+        return None
+    region = np.s_[y-margin:y+h+margin, x-margin:x+w+margin]
+    tip = mask[region]
+    near = cv2.dilate(tip, np.ones((13, 13), np.uint8))
+    outside = near & (silhouette[region] == 0).astype(np.uint8)
+    if tip.sum() < 60 or outside.sum() < 60:
+        return None
+    # Score the contrast between the predicted tip and the area outside the robot.
+    template = (tip / tip.sum() - outside / outside.sum()).astype(np.float32)
+    x0, y0 = max(0, x-margin-radius), max(0, y-margin-radius)
+    crop = dark[y0:y+h+margin+radius, x0:x+w+margin+radius]
+    scores = cv2.matchTemplate(crop.astype(np.float32), template, cv2.TM_CCORR)
+    _, best, _, (i, j) = cv2.minMaxLoc(scores)
+    if best < .55 or i in (0, scores.shape[1]-1) or j in (0, scores.shape[0]-1):
+        return None
+    scores[max(0,j-6):j+7,max(0,i-6):i+7] = -1
+    if best - scores.max() < .08:
+        return None
+    return [x0+i-x+margin, y0+j-y+margin]

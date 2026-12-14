@@ -11,12 +11,13 @@ def extend(original, labelled, output):
     with np.load(original,allow_pickle=False) as old:
         arrays={k:old[k] for k in old.files}
     arrays['vinyl']=np.concatenate([arrays['vinyl'],extra['vinyl']])
-    arrays['paper_detail']=extra['paper']
+    arrays['paper_detail']=np.concatenate([arrays.get('paper_detail',extra['paper'][:0]),extra['paper']])
     x,y=[int(v/2) for v in json.loads((labelled/'plan.json').read_text())['objects']['vinyl']]
     patch=features(labelled/'before.jpg')[y-32:y+33,x-32:x+33,0]
     if patch.shape!=(65,65):
         raise ValueError('Clipped knot')
-    arrays['vinyl_detail']=patch[None,:,:]
+    detail=patch[None,:,:]
+    arrays['vinyl_detail']=np.concatenate([arrays.get('vinyl_detail',detail[:0]),detail])
     with output.open('xb') as file:
         np.savez_compressed(file,**arrays)
 

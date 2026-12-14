@@ -39,7 +39,25 @@ def retained_grasps(events):
             yield pickup, same[last]
 
 
+def registration_delta(source, camera, shift):
+    """Allow only the explicit horizontal registration for this session."""
+    if any(key not in source or key not in camera for key in CAMERA_KEYS):
+        return None
+    if all(source[key] == camera[key] for key in CAMERA_KEYS):
+        return 0
+    if type(shift) is not int or not 0 < abs(shift) <= 3:
+        return None
+    from copy import deepcopy
+    adjusted = deepcopy(source)
+    adjusted["camera_matrix"][0][2] += shift
+    if all(adjusted[key] == camera[key] for key in CAMERA_KEYS):
+        return shift
+    return None
+
+
 def successful_pickups(runtime, camera):
+    from live_registration import session_shift
+    shift = session_shift()
     recovered = []
     for log in runtime.glob("rule-sort.*/results/log.jsonl"):
         trial = log.parent.parent
@@ -49,7 +67,8 @@ def successful_pickups(runtime, camera):
                 continue
             plan = json.loads((trial / "plan.json").read_text())
             used_camera = plan.get("camera_override") or {}
-            if any(used_camera.get(key) != camera[key] for key in CAMERA_KEYS):
+            dx = registration_delta(used_camera,camera,shift)
+            if dx is None:
                 continue
             original = trial / "before.jpg"
             digest = plan.get("queue_photo_sha256")
@@ -59,7 +78,9 @@ def successful_pickups(runtime, camera):
                 saved = pickup["frame"]
                 if Path(saved).name != saved or not (log.parent / saved).is_file():
                     continue
-                recovered.append({"material": pickup["material"], "pixel": [round(v) for v in pickup["pixel"]],
+                raw = [round(v) for v in pickup["pixel"]]
+                recovered.append({"material": pickup["material"], "pixel": [raw[0]+dx,raw[1]],
+                                  "source_pixel":raw,
                                   "photo": log.parent / saved, "joints": grip["measured"],
                                   "trial": trial.name, "finished": log.stat().st_mtime})
         except (OSError, KeyError, ValueError):
@@ -78,7 +99,7 @@ def reuse_pickup(memory, material, point, scenes, camera):
             continue
         if any(scene.shape != reference.shape for scene in scenes):
             continue
-        found = [locate(reference, scene, pixel, point, 16, 8) for scene in scenes]
+        found = [locate(reference, scene, previous.get("source_pixel",pixel), point, 16, 8) for scene in scenes]
         if any(hit["status"] != "tracked" or hit["correlation"] < .78
                or math.dist(hit["pixel"], point) > 3 for hit in found):
             continue

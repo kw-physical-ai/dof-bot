@@ -540,7 +540,9 @@ def run_locked(mode,settings,lock):
     os.environ["SORT3_REFERENCE_X"]=str(settings.get("reference_x",0))
     shift=session_shift()
     print("상부 카메라 기준점 보정(px)",shift)
-    pickup_name="pickups74.npz" if settings.get("pickup_bank")=="pickups74.npz" else "sorter49.npz"
+    pickup_name=settings.get("pickup_bank","sorter49.npz")
+    if pickup_name not in ("sorter49.npz","pickups74.npz","pickups76.npz"):
+        sys.exit("알 수 없는 집기 모델입니다.")
     if mode=="preview" or (issues and camera and stopped and mode in ("check","run")):
         from preview73 import capture
         if not stopped or not camera:
@@ -602,8 +604,8 @@ def run_locked(mode,settings,lock):
         env["MODEL"] = str(bundle/"models/sorter49.npz")
         env["PAD_REFERENCE"] = str(bundle/"models/registered_board.jpg")
         print("DOFBOT-73 | 종이 → 비닐 → 페트병 | 영상 확인 후 이송")
-    if settings.get("pickup_bank")=="pickups74.npz":
-        env["MODEL"]=str(bundle/"models"/"pickups74.npz")
+    if pickup_name!="sorter49.npz":
+        env["MODEL"]=str(bundle/"models"/pickup_name)
         if not Path(env["MODEL"]).is_file():
             sys.exit("추가 집기 예시 파일이 없습니다.")
     print("두 카메라에서 세 물체와 색종이를 찾고 있습니다.", flush=True)

@@ -83,12 +83,14 @@ class Monitor:
             import approach_geometry as geo
             q,kind=geo.pose_at(meta)
             shift=match(self.ref,current,pixel)
-            if q is None or shift is None:
+            if q is None:
                 return message+' · 상대 위치 미확인'
+            tips=geo.visible_fingers(self.ref,current,camera,q,image)
+            status=geo.finger_text(tips)
+            if shift is None:
+                return f'{message} · {kind} · {status}'
             row=geo.estimate(camera,q,np.add(pixel,shift),name)
-            support=geo.finger_support(self.ref,current,camera,q)
             geo.draw(image,row)
-            status='양쪽 투영 겹침' if len(support)==2 and min(support)>=.2 else '손끝 미확인'
             return f'{message} · {kind} · {geo.text(row)} · {status}'
         except (KeyError, OSError, TypeError, ValueError, cv2.error):
             return ''

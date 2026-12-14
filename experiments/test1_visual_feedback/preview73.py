@@ -29,7 +29,16 @@ def preview(folder,model,pickup_name='sorter49.npz',shift=0):
     im=images[-1].copy()
     colors=pads(im)
     with np.load(model/pickup_name,allow_pickle=False) as bank:
-        tracks=review(*photos,bank,excluded=tuple(colors.values()),preview=True)
+        # Use the execution search domain for every candidate. Reflected border
+        # textures can otherwise become artificial runners-up near the camera edge.
+        tracks=review(*photos,bank,excluded=tuple(colors.values()))
+        if any(t['status']!='candidate' for t in tracks.values()):
+            edge=review(*photos,bank,excluded=tuple(colors.values()),preview=True)
+            from scene_pickups import RADII
+            for name, t in edge.items():
+                x,y=t['pixel']
+                if tracks[name]['status']!='candidate' and min(x,y,639-x,479-y)<RADII[name]:
+                    tracks[name]=dict(t,status='unconfirmed')
     if not 40 <= tracks['plastic']['pixel'][0] < 600 or not 40 <= tracks['plastic']['pixel'][1] < 440:
         tracks['plastic']['status']='unconfirmed'
         rim=[None,None]

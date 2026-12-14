@@ -136,11 +136,14 @@ def full_scene_plan(args, first, second, scratch, base, joints, pads):
             hit["template_pixel"] = pixel
             pixel = hit["pixel"] = np.mean(centers, axis=0).round(1).tolist()
             runner = make_runner(args)
+            # The original annotations predate the session's camera registration.
+            # Use the exact calibration passed on to the motion planner.
+            camera = fresh["camera_override"]
             xy = [0, 0]
             for _ in range(4):
                 z = runner.canvas(xy) + args.rim_height_mm
-                xy = camera_point(pixel, z, runner.cam)[:2]
-            footprint = project([*xy, runner.canvas(xy)], runner.cam)
+                xy = camera_point(pixel, z, camera)[:2]
+            footprint = project([*xy, runner.canvas(xy)], camera)
             fresh["workspace_footprint_pixels"][name] = footprint.tolist()
             fresh["reviewed_pickup_xy"][name] = xy.tolist()
         elif memory:
