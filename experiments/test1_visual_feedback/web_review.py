@@ -30,6 +30,7 @@ class Control:
         self.cancelled=False
         self.stopping=False
         self.message='실행 대기'
+        self.profile=""
         self.started=None
         self.last_view=0.
         self.token=secrets.token_urlsafe(32)
@@ -40,6 +41,8 @@ class Control:
             label=self.message
             if self.running and self.started is not None:
                 label=f"{time.monotonic()-self.started:.1f}초 · {label}"
+            if self.profile and not self.cancelled:
+                label=self.profile+" · "+label
             return dict(running=self.running,stopping=self.stopping,message=label,
                         generation=self.generation,token=self.token)
 
@@ -58,12 +61,13 @@ class Control:
                     self.message='Pi에 정지 요청 중'
                     threading.Thread(target=self.stop,daemon=True).start()
                 return
-            if action not in ('run','home_only') or set(body)!={'action','generation'}:
+            if action not in ('run','run57','home_only') or set(body)!={'action','generation'}:
                 raise ValueError('지원하지 않는 요청입니다. 화면을 새로고침하세요.')
             if self.stopping or self.running or self.generation!=body['generation']:
                 raise ValueError('작업 중이거나 지난 실행 요청입니다.')
             if time.monotonic()-self.last_view>3 or time.monotonic()-self.last_pair>1.4:
                 raise ValueError('두 카메라가 연결된 뒤 실행하세요.')
+            self.profile={'run57':'1번 DOFBOT-57','run':'2번 DOFBOT-73','home_only':''}[action]
             self.started=time.monotonic()
             self.running=True
             self.cancelled=False
@@ -99,7 +103,7 @@ class Control:
                         return
                     if mode=='run':
                         self.message='종이 → 비닐 → 페트병 경로 검사 중'
-                ok,result=self.stage(mode)
+                ok,result=self.stage(mode, "57" if action=="run57" else "73")
                 if not ok:
                     return
             result='기본자세 복귀 완료' if action=='home_only' else '3종 이송 완료'
@@ -111,14 +115,14 @@ class Control:
                     elapsed=time.monotonic()-self.started
                     self.message=f"직전 실행 {elapsed:.1f}초 · {result}"
 
-    def stage(self,mode):
+    def stage(self,mode,model):
         result='자동 실행 중단'
         halt=None
         parent,child=socket.socketpair()
         with parent,child:
             fd=child.fileno()
             proc=subprocess.Popen([sys.executable,'-u','sort3.py',mode],cwd=ROOT,
-                env=dict(os.environ,SORT3_REVIEW_FD=str(fd)),pass_fds=(fd,),
+                env=dict(os.environ,SORT3_MODEL=model,SORT3_REVIEW_FD=str(fd)),pass_fds=(fd,),
                 stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
             child.close()
             def relay():

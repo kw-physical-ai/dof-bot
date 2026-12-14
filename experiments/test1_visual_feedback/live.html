@@ -5,7 +5,7 @@
 header,footer,figcaption,.row,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{padding:12px 2vw;border-bottom:1px solid #2c3943;background:#101c26;position:sticky;top:0;z-index:3}b{letter-spacing:1px}h1{font-size:17px;font-weight:500;margin:0;color:#c0d4e0}main{padding:16px 2vw;max-width:1650px;margin:auto}
 section{display:grid;grid-template-columns:1fr 1fr;gap:14px}figure{margin:0;background:#18242d;border-radius:11px;overflow:hidden;min-width:0}figcaption{padding:11px 14px;font-size:15px;font-weight:600}span{margin-left:auto;color:#f2c168;font-size:14px}.live{color:#6be2bd}
 a,button{font:inherit;font-weight:550;background:#253744;color:#f2f6f9;padding:10px 15px;border-radius:8px;border:1px solid #324553;text-decoration:none;cursor:pointer}button:enabled:hover,a:hover{filter:brightness(1.18)}button:disabled{opacity:.41;cursor:not-allowed}
-header small{color:#ffb7bd}#start{background:#69e4bf;color:#0d2824;border-color:transparent}kbd{font:12px monospace;background:#09172230;padding:3px 6px;border-radius:4px;margin-left:6px}
+header small{color:#ffb7bd}#legacy{background:#a9d2ff;color:#102840;border-color:transparent}#start{background:#69e4bf;color:#0d2824;border-color:transparent}kbd{font:12px monospace;background:#09172230;padding:3px 6px;border-radius:4px;margin-left:6px}
 img{width:100%;display:block;aspect-ratio:4/3;object-fit:contain}figure div{position:relative}em{inset:0;position:absolute;width:100%;height:100%}em{display:grid;place-items:center;background:#101921e8;font-style:normal}em:empty,[hidden]{display:none!important}
 footer{margin:13px 0;color:#b6c7d5;line-height:1.6}small{font-size:14px}#time,nav{margin-left:auto;font-variant-numeric:tabular-nums}
 #cameras.focus{display:block}#cameras.focus figure{max-width:calc((100vh - 220px)*1.333);margin:auto}
@@ -13,8 +13,8 @@ footer{margin:13px 0;color:#b6c7d5;line-height:1.6}small{font-size:14px}#time,na
 @media(max-width:800px){#cameras{grid-template-columns:1fr}header{gap:7px}h1,header a{display:none}a,button{font-size:13px;padding:9px}}
 </style></head><body>
 <header><b>DOFBOT</b><h1>자동 분리</h1><span id="mode">연결 중</span><a href="/">카메라 정렬</a><small>긴급 정지 <kbd>Q / Esc</kbd></small></header>
-<main><div class="row" id="tools"><div id="message" role="status">제어 연결 중</div><nav><button id="start" disabled>자동실행</button><button id="home" disabled>기본자세</button></nav></div>
-<div id="choice">기본 자세 복귀 → 종이 → 비닐 → 페트병　·　시작 전 집게와 복귀 경로, 작업 공간을 비워 주세요. 실행 중 이 창을 열어 두세요.</div>
+<main><div class="row" id="tools"><div id="message" role="status">제어 연결 중</div><nav><button id="legacy" disabled>자동실행 1 · 어제</button><button id="start" disabled>자동실행 2 · 오늘</button><button id="home" disabled>기본자세</button></nav></div>
+<div id="choice">1번 DOFBOT-57 · 종이 자유 각도　／　2번 DOFBOT-73 · 종이 하향 접근　／　공통 물체 검출 79<br>기본 자세 복귀 → 종이 → 비닐 → 페트병　·　시작 전 집게와 복귀 경로, 작업 공간을 비워 주세요. 실행 중 이 창을 열어 두세요.</div>
 <div id="alert" role="alert"></div>
 <div id="tracking" style="line-height:1.6;color:#ffe199"></div><small id="legend" hidden>노랑 원 = 목표　하늘색 원 = 집게 추정 중심　십자 = 목표 높이에 투영한 집게 중심</small><section id="cameras"><figure><figcaption>상부 카메라<span></span></figcaption><div><img alt=""><em>영상 수신 중</em></div></figure>
 <figure><figcaption>손목 카메라<span></span></figcaption><div><img alt=""><em>영상 수신 중</em></div></figure></section>
@@ -24,7 +24,7 @@ const $=id=>document.getElementById(id),mode=$('mode'),sec=$('cameras'),views=[.
 let state=null,connected=false,starting=false,stopping=false,seen=0;
 const warn=t=>$('alert').textContent=t;
 function controls(){
- $('home').disabled=$('start').disabled=!connected||!state||state.running||state.stopping||starting||stopping||!paired||Date.now()-when>1300;
+ $('legacy').disabled=$('home').disabled=$('start').disabled=!connected||!state||state.running||state.stopping||starting||stopping||!paired||Date.now()-when>1300;
 }
 async function send(action){
  const stop=action==='stop';
@@ -40,6 +40,7 @@ async function send(action){
  }catch(e){warn(stop?'정지 전달 확인 불가 · 현장에서 즉시 정지하세요.':e.message)}
  finally{if(stop)stopping=false;else starting=false;controls()}
 }
+$('legacy').onclick=()=>send('run57');
 $('start').onclick=()=>send('run');
 $('home').onclick=()=>send('home_only');
 document.addEventListener('keydown',e=>{

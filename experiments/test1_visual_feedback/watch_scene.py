@@ -4,6 +4,7 @@ import hashlib
 import itertools
 import json
 import math
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -104,7 +105,8 @@ def full_scene_plan(args, first, second, scratch, base, joints, pads):
              if key in base}
     if not fresh.get("camera_override"):
         fresh["camera_override"] = load(args.camera)
-    fresh.update(objects={}, known_pad_pixels=pads, start_joints=joints,
+    fresh.update(sort3_model=os.environ.get("SORT3_MODEL","73"),
+                 objects={}, known_pad_pixels=pads, start_joints=joints,
                  workspace_footprint_pixels={}, reviewed_pickup_xy={})
     memory = []
     if getattr(args, "learn_pickups", False):

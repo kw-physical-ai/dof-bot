@@ -992,6 +992,7 @@ def make_runner(args, rig=None, write_ok=False):
     annotations = load(args.annotations)
     calibration = annotations.get("camera_override") or load(args.camera)
     runner = RuleRunner(rig, args.out, calibration, None, None, write_ok=write_ok)
+    runner.sort3_model = annotations.get("sort3_model","73")
     runner.plane = load(args.canvas_map)["plane"]
     return runner
 
@@ -1021,6 +1022,8 @@ def route(start, points, pads):
 
 def paper_view(runner, xyz, seed, jaw):
     """Prefer a downward view with room for the jaw measurement and descent."""
+    if getattr(runner,"sort3_model","73") == "57":
+        return None
     for pitch, height in ((155,40.), (150,50.), (150,40.)):
         try:
             top = runner.ik_pitch([*xyz[:2], xyz[2]+height], seed, jaw, pitch)

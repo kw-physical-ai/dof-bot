@@ -98,7 +98,9 @@ else:
 print("ready", flush=True)
 for line in sys.stdin:
     folder, attempt = json.loads(line)
-    print(json.dumps(evaluate(model,Path(folder),attempt,**kwargs)), flush=True)
+    prediction=evaluate(model,Path(folder),attempt,**kwargs)
+    prediction["sort3_model"]=Path.cwd().name
+    print(json.dumps(prediction), flush=True)
 """
 
 
@@ -166,7 +168,7 @@ def display_lift(folder, result, event, flow):
     if flow is not None:
         value, tracks = flow
         name = result["material"]
-        image = result["score"] if name == "paper" else result["material_check"]
+        image = result["score"] if name == "paper" or result.get("sort3_model")=="DOFBOT-57" else result["material_check"]
         hint = combine(name, image, value, tracks)
         result.update(advisory=hint, flow_score=value, flow_tracks=tracks)
         message = f"73 {hint} | image {image:+.2f} flow {value:+.2f}"
@@ -478,6 +480,13 @@ def run_locked(mode,settings,lock):
             time.sleep(.12)
     data = Path(os.environ["DATA"])
     bundle = Path(os.environ["BUNDLE"])
+    profile=os.environ.get("SORT3_MODEL","73")
+    if profile not in ("57","73"):
+        sys.exit("모델 번호를 확인하세요.")
+    lift_bundle=bundle.parent/"DOFBOT-57" if profile=="57" else bundle
+    if mode in ("check","run","home") and not all((lift_bundle/file).is_file() for file in
+            (".venv/bin/python","models/fusion49.pt","fusion49.py")):
+        sys.exit(f"DOFBOT-{profile} 설치 파일이 없습니다.")
     os.environ["PYTHONPATH"] = os.pathsep.join([str(data/settings["RELEASE"]),str(data/settings["RELEASE"]/"school_pdf")])
     sys.path.insert(0,str(field))
     if mode == "replay":
@@ -574,7 +583,7 @@ def run_locked(mode,settings,lock):
             json.loads((bundle/"models"/filename).read_text())
         env["MODEL"] = str(bundle/"models/sorter49.npz")
         env["PAD_REFERENCE"] = str(bundle/"models/registered_board.jpg")
-        print("DOFBOT-73 | 종이 → 비닐 → 페트병 | 영상 확인 후 이송")
+        print(f"DOFBOT-{profile} | 종이 → 비닐 → 페트병 | 영상 확인 후 이송")
     if pickup_name!="sorter49.npz":
         env["MODEL"]=str(bundle/"models"/pickup_name)
         if not Path(env["MODEL"]).is_file():
@@ -641,6 +650,8 @@ def run_locked(mode,settings,lock):
         from sim.blue_clearance import choose_blue
         from rule_sort import SORT_ORDER
         spec = json.loads(plan.read_text())
+        if mode in ("check","run") and spec.get("sort3_model")!=profile:
+            sys.exit("선택한 모델과 경로의 모델 번호가 다릅니다.")
         order = spec["routes"][0]["order"]
         expected = {"pair":["paper","vinyl"],"plastic":["plastic"]}.get(mode,list(SORT_ORDER))
         if order != expected:
@@ -667,7 +678,7 @@ def run_locked(mode,settings,lock):
             raise ValueError("Expected wrist-only observation plan")
         launch(cmd, plan, None)
         return
-    with worker(bundle) as process:
+    with worker(lift_bundle) as process:
         if response(process) != "ready":
             raise RuntimeError("Model failed to initialize")
         launch(cmd, plan, process)
