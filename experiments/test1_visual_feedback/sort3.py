@@ -356,7 +356,7 @@ def _supervise(stream, stage, process):
                 score += " · 집게 정렬은 사진에서 확인하세요."
         if (bias and e["phase"] == "descent" and e.get("material") == "plastic"
                 and "proposed" in e):
-            score = approach_hint(bias,e["proposed"])
+            score = " · ".join(filter(None, (score, approach_hint(bias,e["proposed"]))))
         if e["phase"] == "wrist_center":
             first, second = e["wrist_pair"]
             if first == second or second != name:
