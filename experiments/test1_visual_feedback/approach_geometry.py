@@ -162,11 +162,17 @@ def visible_fingers(reference, current, cam, q, overlay=None):
         center = [float(np.median(xs)),float(np.median(ys))] if len(xs)>=30 else None
         results.append(dict(shift_px=shift, observed_px=center, visible=round(visible, 3),
                             support=round(support, 3), ok=bool(ok)))
-        if overlay is not None:
-            contours = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]
-            cv2.drawContours(overlay, contours, -1, (70,220,100) if ok else (50,90,255), 1)
+        if overlay is not None and (ok or shift is not None):
+            # Use the model as a search window. Paint only new, dark image pixels.
+            roi=mask
             if shift is not None:
-                cv2.drawContours(overlay, contours, -1, (255,80,225), 1, offset=tuple(shift))
+                dx,dy=shift
+                roi=cv2.warpAffine(mask,np.float32([[1,0,dx],[0,1,dy]]),(mask.shape[1],mask.shape[0]))
+            seen=(roi & delta.astype(np.uint8))
+            contours=cv2.findContours(seen,cv2.RETR_EXTERNAL,cv2.CHAIN_APPROX_SIMPLE)[0]
+            for contour in contours:
+                if cv2.contourArea(contour)>=30:
+                    cv2.drawContours(overlay,[contour],-1,(70,220,100) if ok else (255,80,225),1)
     return results
 
 

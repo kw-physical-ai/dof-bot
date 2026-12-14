@@ -395,9 +395,11 @@ def _supervise(stream, stage, process):
             if outside:
                 reason = f"{material} · 보정 범위 밖 {abs(margin):.1f} mm · 두 손끝 위치를 독립적으로 확인할 수 없음"
             attempt = e.get("capture_attempt",3)
-            pulse = next((r for r in reversed(events) if r["event"] in ("acquire","fingers")), {})
-            local = (e.get("material") in ("paper","vinyl") and pulse.get("event")=="fingers"
-                     and pulse.get("measured") and np.linalg.norm(pulse["correction_mm"])<=4)
+            local = False
+            if phase in ("descent","preclose") and e.get("material") in ("paper","vinyl"):
+                from local_jaws import pulse_bias
+                start = max((i for i,r in enumerate(events) if r["event"]=="acquire"),default=len(events))
+                local = pulse_bias(events[start:]) is not None
             if (phase in ("descent","preclose") and material and info and (not outside or local)
                     and attempt in (1,2)
                     and not e.get("return_only") and not e.get("retreat_requested")

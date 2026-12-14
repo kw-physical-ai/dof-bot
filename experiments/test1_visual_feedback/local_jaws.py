@@ -16,6 +16,29 @@ def centers(cam,q):
                      for name in ('Rlink2_Link','Llink2_Link')])
 
 
+def pulse_bias(segment):
+    """Compare the second bias with the correction applied before that measurement."""
+    pulses=[(i,r) for i,r in enumerate(segment) if r['event']=='fingers']
+    if not pulses:
+        return None
+    i,pulse=pulses[-1]
+    bias=np.asarray(pulse['correction_mm'],float)
+    if bias.shape!=(2,) or not np.isfinite(bias).all():
+        return None
+    updates=[(k,r) for k,r in enumerate(segment) if r['event']=='hover_correction']
+    if not updates:
+        return bias if np.linalg.norm(bias)<=4 else None
+    k,update=updates[-1]
+    if len(pulses)!=2 or not pulses[0][0]<k<i or len(updates)!=1:
+        return None
+    applied=np.asarray(update['offset_mm'],float)
+    if (not np.array_equal(applied,pulses[0][1]['correction_mm'])
+            or max(np.linalg.norm(applied),np.linalg.norm(bias))>10
+            or np.linalg.norm(bias-applied)>4):
+        return None
+    return bias
+
+
 def track(folder, segment, camera, ref, current, alignment):
     """Local image evidence only. Never sends a servo correction or changes the camera fit."""
     ac,e=segment[0],segment[-1]
@@ -24,7 +47,8 @@ def track(folder, segment, camera, ref, current, alignment):
             or math.dist(alignment['target_px'],ac['pixel'])>3):
         return None
     pulse=next((r for r in reversed(segment) if r['event']=='fingers'),None)
-    if not pulse or math.hypot(*pulse['correction_mm'])>4:
+    bias=pulse_bias(segment)
+    if not pulse or bias is None:
         return None
     q=pulse.get('measured')
     if not q:
@@ -33,7 +57,7 @@ def track(folder, segment, camera, ref, current, alignment):
     if abs(q[0]-now[0])>2 or abs(q[4]-now[4])>3 or abs(q[5]-now[5])>2:
         return None
     xyz=geometry().measure(q)['gripping_point_mm']
-    if math.dist(xyz[:2],alignment['target_mm'][:2])>6:
+    if math.dist(xyz[:2]+bias,alignment['target_mm'][:2])>6:
         return None
     names=pulse['frames']
     if len(names)!=2 or any(Path(n).name!=n for n in names):
