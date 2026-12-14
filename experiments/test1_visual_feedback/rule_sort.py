@@ -306,7 +306,7 @@ class FrameStream:
 def transit_duration(ms, tag, gap):
     """Shorten ordinary elevated transit steps only. Preserve slow retries."""
     transit = tag in ("observation_yaw", "observation_raise") or tag.endswith(
-        ("_raise_for_transfer", "_turn_above_board", "_return_body", "_return_yaw"))
+        ("_raise_for_transfer", "_turn_above_board", "_pad_transit", "_return_body", "_return_yaw"))
     if transit and 250 <= ms < 400 and gap >= 60:
         return max(220, round(.8 * ms))
     return ms
@@ -619,6 +619,32 @@ class RuleRunner(Runner):
                     raise Stop("The bottle rim was obscured or moved during the wide stroke")
         return current
 
+    fixed_hold = None
+
+    def fixed_move(self, goal, *, min_gap, tag):
+        """Keep grip setpoint through the surveyed route, slowing near the pad."""
+        start = self.rig.read()
+        span = max(abs(a-b) for a,b in zip(start[:5], goal[:5]))
+        held = [*start[:5], goal[5]]
+        path = np.rint(np.linspace(held, goal, span+1)).astype(int).tolist()
+        clearance = min(self.finger_gap(q) for q in [start, *path])
+        if not np.isfinite(clearance) or clearance < min_gap:
+            raise Stop(f"{tag}: insufficient clearance on fixed route")
+        self.fixed_hold = (goal[5], min_gap)
+        try:
+            if tag.endswith("_place"):
+                # The last few degrees are where the vinyl slipped in trial hpd5w3.
+                tail = 12
+                if span > tail:
+                    self.goto(path[-tail-1], min_gap=min_gap, chunk=8,
+                              tag=tag.removesuffix("_place") + "_pad_transit")
+                chunk = 3 if tag == "vinyl_place" else 6
+            else:
+                chunk = 8 if clearance >= 60 else 6
+            return self.goto(goal, min_gap=min_gap, chunk=chunk, tag=tag)
+        finally:
+            self.fixed_hold = None
+
     def goto(self, goal, *args, **kwargs):
         if self.visual_shift is not None and kwargs.get("tag") == f"{self.active_grasp}_lift":
             xyz = np.array(self.arm.measure(goal)["gripping_point_mm"])
@@ -669,7 +695,12 @@ class RuleRunner(Runner):
 
     def write(self, target, ms):
         # Servo feedback under load must not become an intermediate opening command.
-        if getattr(self, "neck_hold", None) is not None and self.transit_tag in {
+        if self.fixed_hold is not None:
+            grip, floor = self.fixed_hold
+            target = [*target[:5], grip]
+            if not self.finger_gap(target) >= floor:
+                raise Stop("Fixed transit below clearance limit")
+        elif getattr(self, "neck_hold", None) is not None and self.transit_tag in {
             "plastic_lift", "plastic_raise_for_transfer", "plastic_turn_above_board", "plastic_place"
         }:
             target = [*target[:5], self.neck_hold]
@@ -695,6 +726,8 @@ class RuleRunner(Runner):
         self.log("command", target=target, duration_ms=ms, nominal_ms=original_ms)
         measured = super().write(target, ms)
         self.log("feedback", measured=measured)
+        if self.fixed_hold is not None and not self.finger_gap(measured) >= self.fixed_hold[1]:
+            raise Stop("Measured clearance below fixed transit limit")
         if self.closure_reference is not None:
             if self.finger_gap(measured) < 6:
                 raise Stop("Measured clearance below grasp margin")
@@ -712,7 +745,24 @@ class RuleRunner(Runner):
                     self.open_trace.append(measured)
         return measured
 
+    def paper_clearance_pose(self, q):
+        """Select a nearby higher endpoint before requesting descent review."""
+        origin = self.arm.measure(q)["gripping_point_mm"]
+        for rise in range(4):
+            candidate = list(q)
+            candidate[1] += rise
+            xyz = self.arm.measure(candidate)["gripping_point_mm"]
+            if rise and (xyz[2] <= origin[2] or math.dist(xyz[:2],origin[:2])>4):
+                break
+            if self.finger_gap([*candidate[:5],175]) < 10:
+                continue
+            if min(self.finger_gap([*candidate[:5],j]) for j in range(q[5],176)) >= 10:
+                return candidate
+        raise Stop("No nearby paper pose retains closing clearance")
+
     def descend_joints(self, q_from, q_to, **kwargs):
+        if self.active_grasp == "paper":
+            q_to = self.paper_clearance_pose(q_to)
         if self.active_grasp:
             _, frame = self.frame(f"{self.active_grasp}_before_descent")
             review = self.visual_gate("descent", frame, material=self.active_grasp,
@@ -1611,15 +1661,16 @@ def execute(args, runner, reference, selected, spec):
         else:
             runner.log("fixed_placement", material=name, color=pad_key,
                        holding_targets=poses[:-1], opening_deg=poses[-1][5])
+        move = runner.goto if "drop_pixel" in spec else runner.fixed_move
         current = runner.rig.read()
         carry = [*HOME[1:5], grip]
-        runner.goto([current[0], *carry], min_gap=27, tag=f"{name}_raise_for_transfer")
+        move([current[0], *carry], min_gap=27, tag=f"{name}_raise_for_transfer")
         confirm_carry(runner, name, f"{name}_transfer_raised", lift)
-        runner.goto([poses[0][0], *carry], min_gap=27, tag=f"{name}_turn_above_board")
+        move([poses[0][0], *carry], min_gap=27, tag=f"{name}_turn_above_board")
         start = runner.stream.index
         runner.log("placement_window_start", material=name, recorded_frame=start)
         for pose in poses[:-1]:
-            runner.goto(pose, min_gap=12, tag=f"{name}_place")
+            move(pose, min_gap=12, tag=f"{name}_place")
         if name == "vinyl":
             check_vinyl_carry(runner, before, pixel, pad)
         opening_pose = release_pose(runner, name, pad, grip, poses[-1][5])

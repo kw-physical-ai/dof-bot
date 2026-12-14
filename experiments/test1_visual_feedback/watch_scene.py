@@ -386,6 +386,7 @@ def main():
     parser.add_argument("--learn-pickups", action="store_true")
     parser.add_argument("--seconds", type=int, default=0)
     parser.add_argument("--interval", type=int, default=20)
+    parser.add_argument("--folded-high", action="store_true", help="Capture at the stopped, open high side pose")
     parser.add_argument("--pi-host", help="Use a stopped Pi for capture and compute on this host")
     parser.add_argument("--pi-bundle")
     parser.add_argument("--host-key-alias")
@@ -408,7 +409,7 @@ def main():
             scratch = Path(folder)
             frame = None
             try:
-                expected = load(args.annotations)["start_joints"]
+                expected = [150,150,1,1,90,30] if args.folded_high else load(args.annotations)["start_joints"]
                 if args.pi_host:
                     from host_capture import remote_pair
                     first, second, joints = remote_pair(args, scratch, expected)

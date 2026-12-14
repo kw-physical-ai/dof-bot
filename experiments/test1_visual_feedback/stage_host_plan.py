@@ -8,7 +8,7 @@ import shutil
 import time
 
 
-def stage(source, dest, material=None, wrist_only=False, neck_fit=False):
+def stage(source, dest, material=None, wrist_only=False, neck_fit=False, allow_partial=False):
     result = json.loads((source / "latest.json").read_text())
     if result["status"] != "requires_visual_review" or not 0 <= time.time()-result["observed_unix_s"] <= 90:
         raise ValueError("A fresh, reviewable observation is required")
@@ -24,10 +24,12 @@ def stage(source, dest, material=None, wrist_only=False, neck_fit=False):
             raise ValueError("Requested material unavailable")
         plan["routes"] = [{"order": [material]}]
     elif set(routes[0]["order"]) != {"plastic", "paper", "vinyl"}:
-        if (plan.get("skipped", {}).get("plastic") != "left_rim_hidden_fingertip"
-                or set(routes[0]["order"]) != {"paper", "vinyl"}):
+        reason = plan.get("skipped", {}).get("plastic")
+        permitted = reason == "left_rim_hidden_fingertip" or (
+            allow_partial and reason == "pickup is outside the annotated workspace")
+        if not permitted or set(routes[0]["order"]) != {"paper", "vinyl"}:
             raise ValueError("Incomplete batch. Review one available material explicitly.")
-        print("PET skipped: left rim hides one fingertip. Two transfers only.")
+        print(f"PET skipped: {reason}. Two transfers only.")
     if "plastic" in plan["routes"][0]["order"]:
         x, y = plan["reviewed_pickup_xy"]["plastic"]
         yaw = 90 + math.degrees(math.atan2(y, x))
@@ -70,5 +72,6 @@ if __name__ == "__main__":
     parser.add_argument("--material", choices=("plastic", "paper", "vinyl"))
     parser.add_argument("--wrist-only", action="store_true")
     parser.add_argument("--neck-fit", action="store_true")
+    parser.add_argument("--allow-partial", action="store_true")
     args = parser.parse_args()
-    stage(args.source, args.dest, args.material, args.wrist_only, args.neck_fit)
+    stage(args.source, args.dest, args.material, args.wrist_only, args.neck_fit, args.allow_partial)

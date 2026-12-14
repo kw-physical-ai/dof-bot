@@ -14,7 +14,7 @@ def verify(q, target):
         raise Stop(f"Folded pose required: {q}")
 
 
-def run(root):
+def run(root, high=False):
     out=root/'results'
     out.mkdir()
     (out/'wrist').mkdir()
@@ -31,12 +31,13 @@ def run(root):
         runner.closure_reference=ref
         start=rig.read()
         verify(start,HOME)
-        if min(runner.finger_gap([i,*start[1:]]) for i in range(46,93))<88:
+        if min(runner.finger_gap([i,*start[1:]]) for i in range(46,153))<88:
             raise Stop("Insufficient modeled clearance")
         time.sleep(4)
         if min(top.index,wrist.index)<40:
             raise Stop("Camera warm-up failed")
-        for label,yaw in [('center',48),('side',90)]:
+        stages = [('center',150)] if high else [('center',48),('side',90)]
+        for label,yaw in stages:
             measured=rig.read()
             verify(measured,start)
             runner.check_registration()
@@ -54,7 +55,7 @@ def run(root):
             runner.check_registration()
             if STOP.stat().st_mtime_ns!=marker:
                 raise Stop('Stop changed')
-            start=[yaw,*start[1:]]
+            start=[150,150,1,1,90,30] if high else [yaw,*start[1:]]
             STOP.unlink()
             try:
                 runner.goto(start,min_gap=88,chunk=4,tag='observation_yaw')
@@ -64,8 +65,11 @@ def run(root):
             time.sleep(.7)
             verify(rig.read(),start)
         runner.check_registration()
-        runner.log('result',survey=True,measured=rig.read(),frame=runner.frame('returned')[1])
+        runner.log('result',survey=True,measured=rig.read(),frame=runner.frame('high' if high else 'returned')[1])
 
 
 if __name__=='__main__':
-    run(Path(__file__).resolve().parent)
+    import argparse
+    parser=argparse.ArgumentParser()
+    parser.add_argument('--high',action='store_true',help='Stop at folded high view for fresh detection')
+    run(Path(__file__).resolve().parent, parser.parse_args().high)

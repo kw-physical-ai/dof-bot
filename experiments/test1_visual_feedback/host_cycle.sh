@@ -12,9 +12,10 @@ if [[ -z "${MODEL:-}" && -s "$DATA/models/sorter-46.npz" ]]; then
   export MODEL="$DATA/models/sorter-46.npz"
 fi
 pads=()
+if [[ "${FOLDED_HIGH:-0}" = 1 ]]; then pads+=(--folded-high); fi
 if [[ -n "${PAD_REFERENCE:-}" ]]; then
   [[ -s "$PAD_REFERENCE" ]] || exit 2
-  pads=(--pad-reference "$PAD_REFERENCE")
+  pads+=(--pad-reference "$PAD_REFERENCE")
 fi
 case "${1:-observe}" in
   model)
@@ -43,6 +44,7 @@ case "${1:-observe}" in
     [[ "$FIELD" = /* && -f "$FIELD/test1.py" ]] || exit 2
     stage="$FIELD/trials/host-$(date +%Y%m%d-%H%M%S)-$$"
     material=()
+    if [[ "${ALLOW_PARTIAL:-0}" = 1 && "$1" == batch ]]; then material=(--allow-partial); fi
     if [[ "$1" != batch ]]; then material=(--material "$1"); fi
     if [[ "$1" == wrist ]]; then material=(--material plastic --wrist-only); fi
     if [[ "$1" == neck ]]; then material=(--material plastic --neck-fit); fi
