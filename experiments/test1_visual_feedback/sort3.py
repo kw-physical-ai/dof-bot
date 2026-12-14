@@ -142,6 +142,26 @@ def score_lift(process, folder, events):
     return result
 
 
+def refreshed_lift(process, folder, events):
+    # Fusion49 selects the first lift after grip. Give it a private view of
+    # the latest pair and the original measured motion, keeping raw logs intact.
+    start=max(i for i,row in enumerate(events) if row["event"]=="grip")
+    rows=events[start:-1]
+    rows=[r for r in rows if not (r["event"]=="visual_review" and r.get("phase")=="lift")]
+    rows.append(events[-1])
+    with tempfile.TemporaryDirectory(dir=folder.parent) as tmp:
+        view=Path(tmp)
+        (view/"wrist").mkdir()
+        for row in (rows[0],rows[-1]):
+            name=row["frame"]
+            if not re.fullmatch(r"[a-zA-Z0-9_]+\.jpg",name):
+                raise ValueError("Unexpected lift frame")
+            for rel in (Path(name),Path("wrist")/name):
+                (view/rel).hardlink_to(folder/rel)
+        (view/"log.jsonl").write_text("".join(json.dumps(r)+"\n" for r in rows))
+        return score_lift(process,view,rows)
+
+
 def display_lift(folder, result, event, flow):
     if flow is not None:
         value, tracks = flow
@@ -318,8 +338,7 @@ def _supervise(stream, stage, process):
             if "wrist_middle" in e:
                 download(path,folder,"wrist/"+e["wrist_middle"])
         if e["phase"] == "lift":
-            # Both estimators use the first lift interval of this grasp. Always
-            # show the newest paired photos, even if only the review is repeated.
+            # Optical flow covers the actual lifting motion only.
             if lift_score is None:
                 if weights:
                     from concurrent.futures import ThreadPoolExecutor
@@ -335,6 +354,11 @@ def _supervise(stream, stage, process):
                 else:
                     result = score_lift(process,folder,events)
                     lift_score = display_lift(folder,result,e,None)
+            elif prediction and bias and prediction["frame"] != name:
+                result = refreshed_lift(process,folder,events)
+                flow = prediction["flow_score"], prediction["flow_tracks"]
+                lift_score = display_lift(folder,result,e,flow)
+                prediction = dict(result,frame=name)
             score = lift_score
         if e["phase"] == "placement":
             # Copy only the indexed contact window over the LAN.
@@ -369,8 +393,11 @@ def _supervise(stream, stage, process):
             if outside:
                 reason = f"{material} · 보정 범위 밖 {abs(margin):.1f} mm · 두 손끝 위치를 독립적으로 확인할 수 없음"
             attempt = e.get("capture_attempt",3)
-            if (phase in ("descent","preclose") and material and info and not outside
-                    and not info.get("aligned") and attempt in (1,2)
+            pulse = next((r for r in reversed(events) if r["event"] in ("acquire","fingers")), {})
+            local = (e.get("material") in ("paper","vinyl") and pulse.get("event")=="fingers"
+                     and pulse.get("measured") and np.linalg.norm(pulse["correction_mm"])<=4)
+            if (phase in ("descent","preclose") and material and info and (not outside or local)
+                    and attempt in (1,2)
                     and not e.get("return_only") and not e.get("retreat_requested")
                     and 27<=e["measured"][5]<=42):
                 answer = dict(action="recapture",reason=reason)

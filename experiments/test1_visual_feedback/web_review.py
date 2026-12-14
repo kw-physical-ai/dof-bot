@@ -30,13 +30,17 @@ class Control:
         self.cancelled=False
         self.stopping=False
         self.message='실행 대기'
+        self.started=None
         self.last_view=0.
         self.token=secrets.token_urlsafe(32)
         self.generation=secrets.token_hex(12)
 
     def state(self):
         with self.lock:
-            return dict(running=self.running,stopping=self.stopping,message=self.message,
+            label=self.message
+            if self.running and self.started is not None:
+                label=f"{time.monotonic()-self.started:.1f}초 · {label}"
+            return dict(running=self.running,stopping=self.stopping,message=label,
                         generation=self.generation,token=self.token)
 
     def active(self):
@@ -60,6 +64,7 @@ class Control:
                 raise ValueError('작업 중이거나 지난 실행 요청입니다.')
             if time.monotonic()-self.last_view>3 or time.monotonic()-self.last_pair>1.4:
                 raise ValueError('두 카메라가 연결된 뒤 실행하세요.')
+            self.started=time.monotonic()
             self.running=True
             self.cancelled=False
             self.generation=secrets.token_hex(12)
@@ -103,7 +108,8 @@ class Control:
                 self.running=False
                 self.generation=secrets.token_hex(12)
                 if not self.cancelled:
-                    self.message=result
+                    elapsed=time.monotonic()-self.started
+                    self.message=f"직전 실행 {elapsed:.1f}초 · {result}"
 
     def stage(self,mode):
         result='자동 실행 중단'

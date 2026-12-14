@@ -452,7 +452,10 @@ class RuleRunner(Runner):
                     if phase == "wrist_center":
                         raise Stop("Wrist scene changed during alignment review")
                     frame = current_frame
-                    context.pop("paper_lift_evidence", None)
+                    if phase == "lift":
+                        context["lift_recheck"] = self.rig.read()
+                    elif phase == "before_release":
+                        context["measured"] = self.rig.read()
                     if open_return:
                         return_only = True
                         context["return_only"] = True

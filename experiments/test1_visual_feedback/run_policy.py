@@ -113,6 +113,17 @@ def assess(events,folder,plan,prediction):
                 return passed('stable texture with opposing dark edges',texture_delta=shift,local_tips=local)
         return None
     if phase=='lift':
+        if e.get('capture_attempt',1)>1:
+            grip=latest('grip')
+            pose=e.get('lift_recheck')
+            if not pose or grip['commanded']-pose[5]<3:
+                return None
+            if name=='paper':
+                from rule_sort import paper_lift_evidence
+                source=paper_lift_evidence(cv2.imread(str(folder/ac['frame'])),cv2.imread(str(folder/e['frame'])),
+                                           ac['pixel'],True,grip['commanded'],pose[5])
+                if source['source_visible'] or len(source['source_scores'])!=2:
+                    return None
         if (prediction and prediction.get('frame')==e['frame'] and prediction.get('material')==name
                 and prediction.get('advisory')=='lift' and prediction.get('wrist_used')
                 and prediction.get('flow_tracks',0)>=8 and prediction.get('flow_score',0)>=.15
@@ -126,7 +137,7 @@ def assess(events,folder,plan,prediction):
         if phase=='carry':
             if max(abs(a-b) for a,b in zip(q[1:5],[150,0,0,90]))<=3:
                 return passed('raised pose with sustained jaw load',retained_after_motion=True)
-        elif latest('carry_verdict')['retained_after_motion']:
+        elif latest('carry_verdict')['retained_after_motion'] and grip['commanded']-e['measured'][5]>=3:
             command=next(row for row in reversed(segment) if row['event'] in
                          ('fixed_placement','drop_target') and row.get('material')==name)
             target=(command['target'] if command['event']=='drop_target'
