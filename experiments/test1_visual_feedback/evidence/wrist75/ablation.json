@@ -1,0 +1,62 @@
+{
+  "paper": {
+    "top": {
+      "n": 17,
+      "correct": 15,
+      "fp": 2,
+      "fn": 0
+    },
+    "wrist": {
+      "n": 17,
+      "correct": 14,
+      "fp": 2,
+      "fn": 1
+    },
+    "both": {
+      "n": 17,
+      "correct": 16,
+      "fp": 1,
+      "fn": 0
+    }
+  },
+  "vinyl": {
+    "top": {
+      "n": 21,
+      "correct": 15,
+      "fp": 2,
+      "fn": 4
+    },
+    "wrist": {
+      "n": 21,
+      "correct": 6,
+      "fp": 3,
+      "fn": 12
+    },
+    "both": {
+      "n": 21,
+      "correct": 16,
+      "fp": 1,
+      "fn": 4
+    }
+  },
+  "plastic": {
+    "top": {
+      "n": 11,
+      "correct": 10,
+      "fp": 1,
+      "fn": 0
+    },
+    "wrist": {
+      "n": 11,
+      "correct": 9,
+      "fp": 2,
+      "fn": 0
+    },
+    "both": {
+      "n": 11,
+      "correct": 10,
+      "fp": 1,
+      "fn": 0
+    }
+  }
+}
