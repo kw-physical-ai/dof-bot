@@ -1,34 +1,20 @@
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest import TestCase
-from unittest.mock import patch
-import json
+from unittest.mock import patch, call
+import socket
+import threading
 import time
-import cv2
-import numpy as np
 
-from web_review import Control,Pending
+from web_review import Control
 
 
 class WebTests(TestCase):
     def setUp(self):
-        tmp=TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.path=Path(tmp.name)
-        (self.path/'wrist').mkdir()
-        _,raw=cv2.imencode('.jpg',np.zeros((480,640,3),dtype=np.uint8))
-        for path in [self.path,self.path/'wrist']:
-            (path/'view.jpg').write_bytes(raw.tobytes())
-        (self.path/'frames.mjpeg').write_bytes(raw.tobytes()*2)
-        (self.path/'frames.jsonl').write_text(''.join(
-            json.dumps(dict(frame=i+1,bytes=len(raw),offset=i*len(raw)))+'\n' for i in range(2)))
         self.control=Control()
-        self.control.running=True
+        self.control.last_view=self.control.last_pair=time.monotonic()
+        self.start=dict(action='run',generation=self.control.generation)
 
     def test_cancel_during_automatic_preflight(self):
-        import socket,threading
-        self.control.single=True
-        self.control.last_view=time.monotonic()
+        self.control.running=True
         a,b=socket.socketpair()
         with a,b:
             thread=threading.Thread(target=self.control.exchange,args=(a,),daemon=True)
@@ -41,49 +27,48 @@ class WebTests(TestCase):
             thread.join(1)
             self.assertFalse(thread.is_alive())
 
-    def prompt(self,phase='prestart',**fields):
-        event=dict(frame='view.jpg',material='plastic',phase=phase,**fields)
-        p=Pending(dict(event=event,folder=self.path,release=1,expires=time.monotonic()+50,
-                       clicks=[],targets={},score='',wrist_only=False))
-        self.control.pending=p
-        return p
-
-    def test_only_once_and_stale(self):
-        p=self.prompt()
-        cmd=dict(id=p.id,action='approve')
-        self.control.action(cmd)
-        self.assertIsNone(self.control.state()['review'])
-        with self.assertRaises(ValueError):self.control.action(cmd)
-        q=self.prompt()
-        with self.assertRaises(ValueError):self.control.action(cmd)
-        self.assertIsNone(q.answer)
-        q.expires=0
-        with self.assertRaises(ValueError):self.control.action(dict(cmd,id=q.id))
-        self.assertIsNone(self.control.photo(q.id,'left'))
-
-    def test_frame_specific(self):
-        p=self.prompt('placement',contact_window=[1,2])
-        for frame,points in [(0,[[12,20]]),(1,[]),(2,[[640,0]]),(2,[[10,-2]]),(True,[[1,1]])]:
+    def test_start_once(self):
+        with patch('web_review.threading.Thread') as t:
+            self.control.action(self.start)
             with self.assertRaises(ValueError):
-                self.control.action(dict(action='approve',id=p.id,index=frame,points=points))
-        self.control.action(dict(action='approve',id=p.id,index=2,points=[[11,23]]))
-        self.assertEqual(p.answer['index'],2)
+                self.control.action(self.start)
+            t.return_value.start.assert_called_once()
+        with patch.object(self.control,'stage',return_value=(True,'')) as stage:
+            self.control.run()
+            self.assertEqual(stage.call_args_list,[call('home'),call('run')])
+        self.assertFalse(self.control.running)
+        self.assertNotIn('review',self.control.state())
+        with self.assertRaises(ValueError):
+            self.control.action(self.start)
 
-    def test_no_accidental_move(self):
-        for phase in ['preclose','wrist_center']:
-            p=self.prompt(phase)
+    def test_no_legacy_actions(self):
+        for a in ['approve','adjust','return','pair','plastic','home','wrist','check']:
             with self.assertRaises(ValueError):
-                self.control.action(dict(action='approve',id=p.id,points=[[150,10]] if phase=='preclose' else []))
-        p=self.prompt('preclose',return_only=True)
-        with self.assertRaises(ValueError):self.control.action(dict(action='approve',id=p.id))
-        self.control.action(dict(action='return',id=p.id))
-        self.assertEqual(p.answer['key'],ord('r'))
+                self.control.action(dict(self.start,action=a))
+        with self.assertRaises(ValueError):
+            self.control.action(dict(self.start,single=False))
 
-    def test_stop_cancels_pending(self):
-        p=self.prompt()
-        with patch('web_review.threading.Thread') as thread:
+    def test_stale_pair_or_view(self):
+        for field in ['last_view','last_pair']:
+            with patch.object(self.control,field,0):
+                with self.assertRaises(ValueError):
+                    self.control.action(self.start)
+
+    def test_stop_prevents_second_stage(self):
+        self.control.running=True
+        def halt(mode):
             self.control.action(dict(action='stop'))
-            thread.return_value.start.assert_called_once()
-        self.assertTrue(p.ready.is_set())
-        self.assertIsNone(p.answer)
-        with self.assertRaises(ValueError):self.control.action(dict(action='approve',id=p.id))
+            return True,''
+        with patch('web_review.threading.Thread') as t, patch.object(self.control,'stage',side_effect=halt) as stage:
+            self.control.run()
+            stage.assert_called_once_with('home')
+            t.return_value.start.assert_called_once()
+        self.assertFalse(self.control.running)
+        self.assertTrue(self.control.cancelled)
+
+    def test_failed_home_never_starts_run(self):
+        self.control.running=True
+        with patch.object(self.control,'stage',return_value=(False,'blocked')) as stage:
+            self.control.run()
+            stage.assert_called_once_with('home')
+            self.assertEqual(self.control.message,'blocked')

@@ -1,4 +1,4 @@
-"""Open the local console. A launch request still requires the on-screen prestart review."""
+"""Open the local console. Start exactly one autonomous run on explicit request."""
 import json
 import subprocess
 import sys
@@ -38,8 +38,18 @@ def main(mode):
     page=URL+('/' if mode=='align' else '/live')
     print(page,flush=True)
     webbrowser.open(page)
-    if mode not in ('run','wrist','home','pair','plastic'):
+    if mode in ('live','align'):
         return
+    if mode!='run':
+        sys.exit('자동 실행은 ./Sort3.command run 을 사용하세요.')
+    for _ in range(50):
+        with urlopen(URL+'/frame',timeout=2) as response:
+            frame=json.load(response)
+        if frame.get('jpeg') and frame.get('wrist'):
+            break
+        time.sleep(.2)
+    else:
+        sys.exit('두 카메라 연결 대기 시간 초과. 실행하지 않았습니다.')
     req=Request(URL+'/control',data=json.dumps(dict(action=mode,generation=state['generation'])).encode(),
                 headers={'Content-Type':'application/json','Origin':URL,'X-Review':state['token']})
     try:
@@ -47,7 +57,7 @@ def main(mode):
             response.read()
     except HTTPError as err:
         sys.exit('기존 작업을 웹 화면에서 확인하세요.')
-    print('웹 화면에서 단계별 확인을 진행하세요. 창을 닫아도 정지 요청이 전달되지는 않습니다.')
+    print('자동 실행을 요청했습니다. 화면을 열어 두세요. 강제 정지는 Q 또는 Esc입니다.')
 
 
 if __name__=='__main__':

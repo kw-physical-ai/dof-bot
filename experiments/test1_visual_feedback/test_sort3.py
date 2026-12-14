@@ -3,34 +3,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 
-from sort3 import contact_frames, decision
+from sort3 import contact_frames
 
 
 class ConsoleTests(TestCase):
-    def test_no_implicit_approval(self):
-        for e in [{"phase":"unknown"}, {"phase":"descent","return_only":True}]:
-            self.assertIsNone(decision(e,ord("y"),[],None))
-            self.assertEqual(decision(e,27,[],None)["action"],"stop")
-        self.assertIsNone(decision({"phase":"prestart"},-1,[],None))
-        self.assertIsNone(decision({"phase":"carry"},ord("r"),[],None))
-
-    def test_placement_requires_click_in_window(self):
-        e = {"phase":"placement","contact_window":[3,5]}
-        for index, clicks in [(None,[[1,2]]),(2,[[1,2]]),(3,[]),(6,[[1,2]])]:
-            self.assertIsNone(decision(e,ord("y"),clicks,index))
-        reply = decision(e,ord("y"),[[50,70]],4)
-        self.assertEqual(reply["first_contact_frame"],4)
-        self.assertEqual(reply["contact_pixel"],[50,70])
-
-    def test_wrist_and_preclose(self):
-        e = {"phase":"wrist_center","frame":"one.jpg"}
-        self.assertIsNone(decision(e,ord("y"),[],None))
-        self.assertEqual(decision(e,ord("y"),[[420,240]],None)["action"],"adjust")
-        e = {"phase":"preclose","material":"plastic"}
-        self.assertIsNone(decision(e,ord("a"),[[20,40]],None))
-        self.assertTrue(decision(e,ord("y"),[],None)["exterior_sides_confirmed"])
-        self.assertTrue(decision(e,ord("r"),[],None)["clear_for_open_return"])
-
     def test_indexed_clip(self):
         with TemporaryDirectory() as tmp:
             index,video = Path(tmp)/"index",Path(tmp)/"video"
@@ -156,8 +132,9 @@ class PairedFrameTests(TestCase):
                                               response='review-'+name+'.json')))
         with TemporaryDirectory() as tmp, patch('sort3.download_pair') as pairs, \
              patch('sort3.score_lift',return_value=dict(score=.4,verdict='lift')) as score, \
-             patch('sort3.motion_score',return_value='motion'), patch('sort3.remote'), \
-             patch('sort3.review',return_value={'action':'stop'}) as review:
+             patch('sort3.motion_score',return_value='motion'), patch('sort3.remote') as remote, \
+             patch('web_review.cycle_active',return_value=True), \
+             patch('run_policy.evaluate',return_value=None) as review:
             root=Path(tmp)
             (root/'plan.json').write_text('{}')
             with patch.dict('os.environ', FIELD=tmp):
@@ -165,6 +142,9 @@ class PairedFrameTests(TestCase):
             self.assertEqual(pairs.call_count,6)
             self.assertEqual(score.call_count,2)
             self.assertEqual(review.call_count,4)
+            responses=[json.loads(c.args[1]) for c in remote.call_args_list if len(c.args)>1]
+            self.assertEqual([r['action'] for r in responses],['stop']*4)
+            self.assertTrue(all('clear_for_open_return' not in r for r in responses))
 
 
 class TrialConnectionTests(TestCase):
@@ -247,7 +227,7 @@ class OfflineUpgradeTests(TestCase):
             self.assertEqual(row['advisory'],'lift')
             self.assertFalse(row['motion_enabled'])
             self.assertTrue(row['requires_review'])
-            self.assertIsNone(decision(e,-1,[],None))
+            self.assertNotIn("action", row)
 
     def test_startup_reports_all_faults_without_motion(self):
         from sort3 import startup_issues

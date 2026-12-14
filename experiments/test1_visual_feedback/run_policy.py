@@ -27,6 +27,23 @@ def flanks(gray, pixel):
     return False
 
 
+def exterior_neck(ref, image, pixel, tips):
+    """Require two observed, opposed finger patches outside a stationary rim."""
+    from scene_pickups import rim_center
+    if len(tips)!=2 or any(not t['ok'] or t.get('observed_px') is None or
+                           t.get('shift_px') is None or math.hypot(*t['shift_px'])>4 for t in tips):
+        return False
+    before, now = rim_center(ref,pixel), rim_center(image,pixel)
+    if before is None or now is None or math.dist(before,now)>3 or math.dist(now,pixel)>3:
+        return False
+    offsets=np.array([t['observed_px'] for t in tips],float)-now
+    radii=np.linalg.norm(offsets,axis=1)
+    if not np.all((radii>=20)&(radii<=44)) or abs(radii[0]-radii[1])>6:
+        return False
+    unit=offsets/radii[:,None]
+    return bool(unit[0]@unit[1] <= -.9 and flanks(image,now))
+
+
 def assess(events,folder,plan,prediction):
     e = events[-1]
     phase, name = e['phase'], e.get('material')
@@ -42,7 +59,8 @@ def assess(events,folder,plan,prediction):
     def passed(reason,**fields):
         return dict(action='proceed', reason='One cycle: '+reason, **fields)
     if phase=='home':
-        if 27<=e['measured'][5]<=42:
+        if (plan['routes'][0]['order']==['home'] and plan['start_joints']==e['measured']
+                and 27<=e['measured'][5]<=42):
             return passed('empty return selected, path checked',empty_and_clear=True)
         return None
     if phase=='prestart':
@@ -80,6 +98,10 @@ def assess(events,folder,plan,prediction):
         if phase=='descent':
             if 'proposed' in e and e['measured'][5]<=42:
                 return passed('pickup stable before descent',texture_delta=shift)
+        elif (name=='plastic' and e.get('requires_exterior_sides') is True
+              and e.get('full_close_gap_mm',0)>=6 and 27<=e['measured'][5]<=42
+              and exterior_neck(ref,image,point,alignment['tips'])):
+            return passed('stationary rim between two exterior tips',exterior_sides_confirmed=True)
         elif name in ('paper','vinyl') and e['full_close_gap_mm']>=6 and e['measured'][5]<=42:
             if flanks(image,np.add(point,shift)):
                 return passed('stable texture with opposing dark edges',texture_delta=shift)

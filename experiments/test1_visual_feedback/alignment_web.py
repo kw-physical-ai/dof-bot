@@ -105,7 +105,7 @@ class Feed:
                      seq=self.seq,pads=stats,stable=self.stable,trial=trial,
                      wrist=wrist[1] if wrist and time.monotonic()-wrist[0]<1 else None,
                      jpeg=base64.b64encode(raw).decode())
-        self.frame=(time.monotonic(),json.dumps(payload).encode())
+        self.frame=(time.monotonic(),json.dumps(payload).encode(),bool(payload["wrist"]))
         self.message='영상 지연 중'
 
     def run(self):
@@ -158,16 +158,14 @@ def main():
                 body,kind=(ROOT/'live.html').read_bytes(),'text/html; charset=utf-8'
             elif self.path=='/state':
                 body,kind=json.dumps(control.state()).encode(),'application/json'
-            elif self.path.startswith('/review/') and len(self.path.split('/'))==4:
-                body,kind=control.photo(*self.path.split('/')[2:]),'image/jpeg'
-                if not body:
-                    self.send_error(404)
-                    return
             elif self.path=='/reference.jpg':
                 body,kind=cv2.imencode('.jpg',feed.ref,[cv2.IMWRITE_JPEG_QUALITY,97])[1].tobytes(),'image/jpeg'
             elif self.path=='/frame':
                 control.last_view=time.monotonic()
                 body,kind=feed.get(),'application/json'
+                frame=feed.frame
+                if frame and frame[1] is body and frame[2]:
+                    control.last_pair=frame[0]
             else:
                 self.send_error(404)
                 return

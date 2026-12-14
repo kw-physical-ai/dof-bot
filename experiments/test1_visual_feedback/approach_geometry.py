@@ -153,7 +153,9 @@ def visible_fingers(reference, current, cam, q, overlay=None):
         # Never convert a single tip's displacement into an actuator correction.
         if shift is not None and math.hypot(*shift) > 10:
             ok = False
-        results.append(dict(shift_px=shift, visible=round(visible, 3),
+        ys, xs = np.nonzero((mask > 0) & delta)
+        center = [float(np.median(xs)),float(np.median(ys))] if len(xs)>=30 else None
+        results.append(dict(shift_px=shift, observed_px=center, visible=round(visible, 3),
                             support=round(support, 3), ok=bool(ok)))
         if overlay is not None:
             contours = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]

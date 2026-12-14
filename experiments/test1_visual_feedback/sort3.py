@@ -15,63 +15,9 @@ import time
 import cv2
 import numpy as np
 
-from wrist_center import trial_observation
 from grasp73 import approach_hint, combine
 
 ROOT = Path(__file__).resolve().parent
-PROMPTS = {
-    "home": "Open empty jaws, unobstructed fold and rotation, ready to stop?",
-    "prestart": "All 3 targets correct, workspace clear, ready to stop?",
-    "descent": "Clear to descend? Check both fingers and nearby objects.",
-    "wrist_center": "Verify rim on RIGHT. Click to correct. Y confirms measurement.",
-    "preclose": "Object between fingers? PET: BOTH tips outside neck. For A: click grip then target.",
-    "wide_close": "Rim stable and both fingers still aligned?",
-    "lift": "Object visibly lifted with fingers? Check both cameras.",
-    "carry": "Object retained through motion?",
-    "before_release": "Object still held above correct pad and safe to release?",
-    "placement": "J/L +/-1, U/O +/-10. Click FIRST contact on LEFT. Y confirms.",
-}
-
-
-def decision(event, key, clicks, index):
-    phase = event["phase"]
-    if key == ord("r") and phase in ("preclose","descent","wrist_center"):
-        return dict(action="stop", clear_for_open_return=True,
-                    reason="Operator checked open empty gripper and clear return path")
-    if key in (27, ord('q')):
-        return dict(action="stop", reason="Operator stopped at " + phase)
-    if event.get('return_only') or phase not in PROMPTS:
-        return None
-    if key == ord("a") and phase == "preclose" and len(clicks) == 2:
-        return dict(action="adjust", fingers=clicks[0], pickup=clicks[1],
-                    reason="Operator marked jaw midpoint and target")
-    if key != ord('y'):
-        return None
-    result = dict(action="proceed", reason="Operator confirmed: " + PROMPTS[phase])
-    if phase == "home":
-        result.update(empty_and_clear=True)
-    elif phase == "prestart":
-        result.update(work_area_clear=True)
-    elif phase == "preclose" and event["material"] == "plastic":
-        result.update(exterior_sides_confirmed=True)
-    elif phase == "carry":
-        result.update(retained_after_motion=True)
-    elif phase in ("placement", "wrist_center"):
-        if len(clicks) != 1:
-            return None
-        if phase == "placement":
-            lo, hi = event["contact_window"]
-            if index is None or not lo <= index <= hi:
-                return None
-            result.update(first_contact_frame=index, contact_pixel=clicks[0])
-        else:
-            x, y = clicks[0]
-            result.update(center=[x,y], frame_id=event["frame"])
-            if abs(x-319.5)>10 or abs(y-239.5)>12:
-                result["action"] = "adjust"
-    return result
-
-
 def jpeg(data):
     im = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
     if im is None or im.shape != (480,640,3):
@@ -92,27 +38,6 @@ def contact_frames(index, video, bounds):
                 yield n, stream.read(row["bytes"])
             if n >= hi:
                 break
-
-
-def review(event, folder, plan, release, score):
-    phase, name = event["phase"], event["frame"]
-    clicks = []
-    if phase == "wrist_center":
-        measurement = trial_observation(folder)
-        with (folder/"wrist-observations.jsonl").open("a") as out:
-            print(json.dumps(measurement), file=out)
-        score = measurement["status"]
-        if "center" in measurement:
-            clicks.append(measurement["center"])
-            score += f"   {clicks[0]}   score {measurement['min_score']:.2f}"
-    partial = plan.get("skipped",{}).get("plastic") == "left_rim_hidden_fingertip"
-    if phase == "prestart" and partial:
-        score = "Only paper + vinyl. PET skipped: hidden fingertip"
-    if phase == "prestart" and plan.get("wrist_only"):
-        score = "OBSERVE ONLY / no descent"
-
-    from web_review import ask
-    return ask(event,folder,plan,release,score,clicks)
 
 
 _review_socket = None
@@ -224,10 +149,10 @@ def display_lift(folder, result, event, flow):
         image = result["score"] if name == "paper" else result["material_check"]
         hint = combine(name, image, value, tracks)
         result.update(advisory=hint, flow_score=value, flow_tracks=tracks)
-        message = f"73 {hint} | image {image:+.2f} flow {value:+.2f} | verify visually"
+        message = f"73 {hint} | image {image:+.2f} flow {value:+.2f}"
     else:
         aux = f" | check {result['material_check']:+.2f}" if 'material_check' in result else ""
-        message = f"Model {result['score']:+.2f}{aux} | {result['verdict']} | verify visually"
+        message = f"Model {result['score']:+.2f}{aux} | {result['verdict']}"
     with (folder/"predictions.jsonl").open("a") as out:
         print(json.dumps(dict(result,frame=event["frame"])),file=out)
     return message
@@ -302,7 +227,6 @@ def _supervise(stream, stage, process):
     bias_file = weights_path.with_name("bias.json")
     bias = json.loads(bias_file.read_text()) if bias_file.is_file() else None
     events, path, release, success = [], None, None, False
-    single = os.environ.get("SORT3_SINGLE")=="1" and "SORT3_REVIEW_FD" in os.environ
     prediction = None
     lift_score = None
     for line in stream:
@@ -379,7 +303,6 @@ def _supervise(stream, stage, process):
                         score += " · "+hint
                         with (folder/"close.jsonl").open("a") as out:
                             print(json.dumps(dict(frame=name,hint=hint),ensure_ascii=False),file=out)
-                score += " · 집게 정렬은 사진에서 확인하세요."
         if (bias and e["phase"] == "descent" and e.get("material") == "plastic"
                 and "proposed" in e):
             score = " · ".join(filter(None, (score, approach_hint(bias,e["proposed"]))))
@@ -425,17 +348,22 @@ def _supervise(stream, stage, process):
                 raise ValueError("Truncated clip")
             (folder/"frames.mjpeg").write_bytes(clip)
             (folder/"frames.jsonl").write_text("".join(json.dumps(dict(r,offset=r["offset"]-start))+"\n" for r in rows))
-        answer = None
-        if single:
-            from run_policy import evaluate
-            from web_review import cycle_active
-            answer = evaluate(events,folder,plan,prediction)
-            if not cycle_active():
-                raise RuntimeError("웹 실행이 취소되었거나 실시간 화면 연결이 끊겼습니다.")
-            print("단계 ·", e.get("material",""), e["phase"],
-                  "자동 판정" if answer else "영상 확인 필요", flush=True)
+        from run_policy import evaluate
+        from web_review import cycle_active
+        answer = evaluate(events,folder,plan,prediction)
+        if not cycle_active():
+            raise RuntimeError("웹 실행이 취소되었거나 실시간 화면 연결이 끊겼습니다.")
+        phase = e["phase"]
+        label = {"home":"기본 자세 복귀","prestart":"작업 시작","descent":"하강",
+                 "wrist_center":"병목 정렬","preclose":"집기","wide_close":"병목 닫기",
+                 "lift":"들림","carry":"이송","before_release":"놓기","placement":"도착"}.get(phase,phase)
+        material = {"paper":"종이","vinyl":"비닐","plastic":"페트병"}.get(e.get("material"),"")
         if answer is None:
-            answer = review(e,folder,plan,release,score)
+            reason = f"{material} {label} 자동 판정 불충분".strip()
+            answer = dict(action="stop",reason=reason)
+            print("단계 · 자동 정지 ·",reason,score[:130],flush=True)
+        else:
+            print("단계 ·",material,label,"· 자동 판정",flush=True)
         response = "review-"+name+".json"
         if e["response"] != response:
             raise ValueError("Unexpected review file")
@@ -566,7 +494,7 @@ def run_locked(mode,settings,lock):
             print("기본 자세 확인")
             return
         if "SORT3_REVIEW_FD" not in os.environ:
-            sys.exit("웹 화면에서 기본 자세 복귀를 선택하세요.")
+            sys.exit("웹 화면에서 실행하세요.")
         stage = Path(tempfile.mkdtemp(prefix="home-",dir=field/"trials"))
         reference = registered_image(cv2.imread(str(bundle/"models/registered_board.jpg")),shift)
         # The launcher fixes the transport filename. Preserve registered pixels losslessly.
@@ -670,7 +598,7 @@ def run_locked(mode,settings,lock):
         print(f"{len(order)}종 사전 검사 통과. 모터 동작 없음.")
         return
     if "SORT3_REVIEW_FD" not in os.environ:
-        sys.exit("웹 확인 창이 연결되지 않았습니다. ./Sort3.command live 로 실행하세요.")
+        sys.exit("실행 화면이 연결되지 않았습니다. ./Sort3.command live 로 실행하세요.")
     cmd = [sys.executable,field/"test1.py","run","--rule-plan",plan,
            "--rule-release",release,"--rule-limit",{"wrist":"1","plastic":"1","pair":"2"}.get(mode,"3"),"--pi-host-key-alias",os.environ["KEY_ALIAS"]]
     if mode == "wrist":
@@ -685,6 +613,9 @@ def run_locked(mode,settings,lock):
 
 
 def launch(cmd, plan, process):
+    from web_review import cycle_active
+    if not cycle_active():
+        sys.exit("자동 실행이 취소되었습니다.")
     child = sp.Popen(cmd, stdout=sp.PIPE, text=True, bufsize=1)
     try:
         success = supervise(child.stdout,plan.parent,process)
