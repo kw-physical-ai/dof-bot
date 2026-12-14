@@ -29,6 +29,13 @@ class HostTests(unittest.TestCase):
         self.assertLessEqual(np.linalg.norm(np.subtract(center, [75, 375])), 2)
         self.assertIsNone(rim_center(gray, [10, 10]))
 
+    def test_contrast_fallback_requires_two_agreeing_fits(self):
+        from unittest.mock import patch
+        gray = np.full((480,640), 170, np.uint8)
+        for second in (None, [234,228], [228,228]):
+            with patch("scene_pickups._fit_rim", side_effect=[None, [228,228], second]):
+                self.assertEqual(rim_center(gray,[224,228]), [228,228] if second == [228,228] else None)
+
     def test_stale_or_missing_camera(self):
         args = SimpleNamespace(pi_bundle="0"*16, host_key_alias=None, pi_host="fake")
         q = [90]*6

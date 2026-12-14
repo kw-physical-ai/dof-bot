@@ -1,5 +1,7 @@
 """Mac console for a single, supervised three-material Test1 run."""
 import argparse
+from contextlib import contextmanager
+import tempfile
 import fcntl
 import json
 import os
@@ -166,8 +168,36 @@ def review(event, folder, plan, release, score):
         cv2.waitKey(1)
 
 
+_review_socket = None
+
+
+@contextmanager
+def review_connection():
+    """Share one authenticated connection for this trial, including clip reads."""
+    global _review_socket
+    if _review_socket is not None:
+        raise RuntimeError("Review connection already active")
+    with tempfile.TemporaryDirectory(prefix="dof-", dir="/tmp") as directory:
+        socket = str(Path(directory) / "review")
+        host = os.environ["PI"]
+        try:
+            _review_socket = socket
+            remote("true")
+            yield
+        finally:
+            _review_socket = None
+            if Path(socket).exists():
+                try:
+                    sp.run(["ssh", "-S", socket, "-O", "exit", "--", host],
+                           capture_output=True, timeout=2)
+                except (OSError, sp.TimeoutExpired):
+                    pass  # ControlPersist also expires idle connections.
+
+
 def remote(cmd, data=None, timeout=12):
-    return sp.check_output(["ssh","-oBatchMode=yes","-oStrictHostKeyChecking=yes",
+    reuse = (["-oControlMaster=auto", "-oControlPersist=15", "-S", _review_socket]
+             if _review_socket else [])
+    return sp.check_output(["ssh",*reuse,"-oBatchMode=yes","-oStrictHostKeyChecking=yes",
                             "-oConnectTimeout=5","-oHostKeyAlias="+os.environ["KEY_ALIAS"],
                             "--",os.environ["PI"],cmd], input=data,timeout=timeout)
 
@@ -296,6 +326,11 @@ def motion_score(path, folder, events, weights):
 
 
 def supervise(stream, stage, process):
+    with review_connection():
+        return _supervise(stream, stage, process)
+
+
+def _supervise(stream, stage, process):
     plan = json.loads((stage/"plan.json").read_text())
     folder = stage/"results"
     (folder/"wrist").mkdir(parents=True)

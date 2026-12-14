@@ -58,3 +58,26 @@ class FixedMoveTests(TestCase):
         with self.assertRaisesRegex(Stop, "stale stream"):
             runner.fixed_move([82,150,0,0,90,147], min_gap=27, tag="paper_turn_above_board")
         self.assertIsNone(runner.fixed_hold)
+
+    def test_release_checks_intermediate_jaw_and_keeps_body(self):
+        from pathlib import Path
+        from rule_sort import record_release
+        runner = Mock(out=Path("."))
+        pose = [32,63,23,58,90,30]
+        runner.rig.read.return_value = [*pose[:5],171]
+        runner.finger_gap.side_effect = lambda q: 9 if q[5] == 133 else 68
+        with self.assertRaisesRegex(Stop, "clearance"):
+            record_release(runner, "vinyl", pose)
+        runner.goto.assert_not_called()
+        runner.finger_gap.side_effect = None
+        runner.finger_gap.return_value = 68
+        runner.goto.return_value = pose
+        with patch("rule_sort.time.sleep"):
+            record_release(runner, "vinyl", pose)
+        runner.goto.assert_called_once_with(pose, min_gap=12, chunk=8, tag="vinyl_release")
+
+    def test_unfolded_yaw_refused(self):
+        runner = object.__new__(RuleRunner)
+        runner.rig = Mock(read=lambda: [90,80,30,0,90,30])
+        with self.assertRaisesRegex(Stop, "folded"):
+            runner.goto(HOME, min_gap=None, tag="yaw_to_target")

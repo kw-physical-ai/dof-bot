@@ -80,6 +80,18 @@ def locate(scene, bank, excluded=()):
 
 
 def rim_center(gray, pixel):
+    center = _fit_rim(gray, pixel)
+    if center is not None:
+        return center
+    # White PET on a white board. Require agreement at two contrast settings.
+    fits = [_fit_rim(cv2.createCLAHE(clipLimit=c, tileGridSize=(8, 8)).apply(gray), pixel)
+            for c in (1.5, 2.0)]
+    if None in fits or np.linalg.norm(np.subtract(*fits)) > 2:
+        return None
+    return np.rint(np.mean(fits, axis=0)).astype(int).tolist()
+
+
+def _fit_rim(gray, pixel):
     """Fit the visible lip of this upright bottle at the surveyed 640x480 scale."""
     x, y = map(round, pixel)
     if not (34 <= x < 606 and 34 <= y < 446):

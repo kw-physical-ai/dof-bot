@@ -305,7 +305,7 @@ class FrameStream:
 
 def transit_duration(ms, tag, gap):
     """Shorten ordinary elevated transit steps only. Preserve slow retries."""
-    transit = tag in ("observation_yaw", "observation_raise") or tag.endswith(
+    transit = tag in ("observation_yaw", "observation_raise", "yaw_to_target") or tag.endswith(
         ("_raise_for_transfer", "_turn_above_board", "_pad_transit", "_return_body", "_return_yaw"))
     if transit and 250 <= ms < 400 and gap >= 60:
         return max(220, round(.8 * ms))
@@ -354,7 +354,20 @@ class RuleRunner(Runner):
 
         if phase in SETTLED_MOTION_REVIEWS:
             # Keep the immediate frame in the recording, and review the pair after servo settling.
-            time.sleep(1)
+            if phase in {"carry", "before_release"}:
+                # Let a swinging load settle before sending the pair to the Mac.
+                # The independent post-review check below is still mandatory.
+                time.sleep(.65)
+                previous = (self.stream.fresh()[0], self.wrist.fresh()[0])
+                for _ in range(4):
+                    check_marker()
+                    time.sleep(.25)
+                    current = (self.stream.fresh()[0], self.wrist.fresh()[0])
+                    if not any(review_scene_delta(a, b)["changed"] for a, b in zip(previous, current)):
+                        break
+                    previous = current
+            else:
+                time.sleep(1)
             check_marker()
             _, frame = self.frame(f"{phase}_settled")
 
@@ -536,8 +549,10 @@ class RuleRunner(Runner):
     def home(self, tag="home"):
         waypoints, clearances = checked_home_path(self.rig.read(), self.finger_gap)
         self.log("checked_home", tag=tag, targets=waypoints, clearance_mm=clearances)
-        self.goto(waypoints[0], min_gap=18, tag=tag + "_body")
-        return self.goto(waypoints[1], min_gap=18, tag=tag + "_yaw")
+        for target, gap, suffix in zip(waypoints, clearances, ("_body", "_yaw")):
+            chunk = 8 if tag.endswith("_return") and gap >= 60 else 6
+            measured = self.goto(target, min_gap=18, chunk=chunk, tag=tag + suffix)
+        return measured
 
     def confirm_close(self, target):
         material = self.active_grasp
@@ -649,6 +664,14 @@ class RuleRunner(Runner):
         if self.visual_shift is not None and kwargs.get("tag") == f"{self.active_grasp}_lift":
             xyz = np.array(self.arm.measure(goal)["gripping_point_mm"])
             goal = self.ik(xyz + self.visual_shift, self.rig.read(), goal[5])
+        if kwargs.get("tag") == "yaw_to_target":
+            start = self.rig.read()
+            if max(abs(a-b) for a,b in zip(start[1:], HOME[1:])) > 4:
+                raise Stop("Target yaw must start folded")
+            checked = np.linspace(start, goal, abs(int(start[0]-goal[0]))+2)
+            if not all(self.finger_gap(q) >= 60 for q in checked):
+                raise Stop("Insufficient clearance for target yaw")
+            kwargs.update(chunk=6, min_gap=60)
         previous = self.transit_tag
         self.transit_tag = kwargs.get("tag", "")
         try:
@@ -1130,7 +1153,15 @@ def verify_pad(reference, current, color, expected):
 def record_release(runner, name, pose):
     runner.stream.capture(runner.out / f"{name}_release_start.jpg")
     runner.log("release_start", material=name, video="frames.mjpeg", opening_target=pose)
-    opened = runner.goto(pose, min_gap=12, tag=f"{name}_release")
+    measured = runner.rig.read()
+    if max(abs(a-b) for a,b in zip(measured[:5],pose[:5])) > 2 or measured[5] <= pose[5]:
+        raise Stop("Release pose changed or jaw already open")
+    gaps = [runner.finger_gap([*body, jaw]) for body in (measured[:5], pose[:5])
+            for jaw in range(pose[5], measured[5]+1)]
+    if not all(gap >= 12 for gap in gaps):
+        raise Stop("Insufficient clearance during jaw opening")
+    opened = runner.goto(pose, min_gap=12, chunk=8 if min(gaps) >= 35 else 6,
+                         tag=f"{name}_release")
     check_jaw_opening(pose[5], opened[5])
     runner.log("release_end", material=name, video="frames.mjpeg")
     time.sleep(1.)
@@ -1286,6 +1317,16 @@ def confirm_carry(runner, material, tag, lift):
 
 # Camera-specific field experiments. Never extrapolate a path to a new bottle position.
 REVIEWED_NECK_ROUTES = {
+    (228, 228): [
+        [89, 82, 45, 17, 96, 30],
+        [89, 81, 44, 17, 96, 30],
+        [89, 80, 43, 17, 96, 30],
+        [89, 78, 42, 17, 96, 30],
+        [89, 77, 41, 17, 96, 30],
+        [89, 75, 41, 18, 96, 30],
+        [89, 73, 40, 18, 96, 30],
+        [89, 71, 39, 19, 96, 30],
+    ],
     (335, 276): [
         [63, 78, 58, 4, 102, 30],
         [63, 77, 57, 4, 102, 30],
@@ -1431,7 +1472,9 @@ def surveyed_neck_trial(runner, pickup, fit=None):
     baseline_gray=cv2.GaussianBlur(baseline_gray,(5,5),0)
     # Use the far body edge, which remains visible after the jaws obscure the rim.
     body_windows = ((405,290,12,12),(420,312,12,12)) if fit else ((151,364,15,20),(154,382,11,15))
-    if fit and tuple(pickup) == (364, 282):
+    if fit and tuple(pickup) == (228, 228):
+        body_windows = ((251,214,12,12), (285,234,12,12))
+    elif fit and tuple(pickup) == (364, 282):
         body_windows = ((410,278,12,12), (423,300,12,12))
     elif fit and tuple(pickup) == (368, 285):
         body_windows = ((414,285,12,12), (420,304,12,12))
@@ -1500,6 +1543,14 @@ def surveyed_neck_trial(runner, pickup, fit=None):
     baseline_gray=cv2.GaussianBlur(cv2.cvtColor(probe_reference,cv2.COLOR_BGR2GRAY),(5,5),0)
     for jaw in [34,38,42,46,54,62,70,78,86,90,94,98,100,106,112,116,120,123,126,129,132,135,138,140,143,146,149]:
         measured=runner.write([*body,jaw],400)
+        # A dropped initial command can look like grip resistance at full opening.
+        # Repeat only the identical first setpoint with unchanged open feedback.
+        if jaw == 34 and measured == current and current[5] == 30:
+            sample, _, _ = over.fresh()
+            delta = bottle_body_shift(sample)
+            if delta is not None and np.linalg.norm(delta) < 1:
+                runner.log("probe_open_retry", measured=measured, shift_px=delta)
+                measured=runner.write([*body,jaw],400)
         if max(abs(a-b) for a,b in zip(measured[:5],body))>2:
             raise Stop('Probe arm drift')
         shifts=[]

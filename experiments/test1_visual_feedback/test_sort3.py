@@ -164,3 +164,18 @@ class PairedFrameTests(TestCase):
             self.assertEqual(pairs.call_count,6)
             self.assertEqual(score.call_count,2)
             self.assertEqual(review.call_count,4)
+
+
+class TrialConnectionTests(TestCase):
+    def test_ssh_reuse_is_scoped_to_trial_and_cleans_up_after_failure(self):
+        import sort3
+        from unittest.mock import patch
+        with patch.dict(sort3.os.environ, PI="unit", KEY_ALIAS="test"), patch.object(sort3.sp,"check_output") as call:
+            with self.assertRaisesRegex(ValueError, "failed"):
+                with sort3.review_connection():
+                    sort3.remote("true")
+                    self.assertIn("-oControlMaster=auto", call.call_args.args[0])
+                    raise ValueError("failed")
+            self.assertIsNone(sort3._review_socket)
+            sort3.remote("true")
+            self.assertNotIn("-oControlMaster=auto", call.call_args.args[0])
