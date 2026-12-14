@@ -46,7 +46,7 @@ def placement_poses(material, grip, *, blue_right=False):
     return [[*q, grip] for q in joints] + [[*joints[-1], opening]]
 
 
-def review_scene_delta(reviewed, current):
+def review_scene_delta(reviewed, current, *, overhead=False):
     """Measure coherent color changes after compensating for camera exposure."""
     reference, latest = (
         cv2.GaussianBlur(image, (3, 3), 0).astype(np.float32) for image in (reviewed, current)
@@ -56,6 +56,9 @@ def review_scene_delta(reviewed, current):
     diff = latest - reference
     delta = diff - np.clip(np.median(diff[::8, ::8], axis=(0, 1)), -12, 12)
     mask = (np.abs(delta).max(axis=2) > 28).astype(np.uint8)
+    if overhead and mask.shape==(480,640):
+        # Outside the upper left edge of the registered board, well above the blue pad.
+        cv2.fillConvexPoly(mask,np.int32([[0,0],[150,0],[0,50]]),0)
     mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), dtype=np.uint8))
     _, _, components, _ = cv2.connectedComponentsWithStats(mask)
     largest = int(components[1:, cv2.CC_STAT_AREA].max(initial=0))
@@ -425,7 +428,7 @@ class RuleRunner(Runner):
                     photos=[fresh,cv2.imread(str(self.wrist.out/next_frame))]
                     if any(im is None for im in originals+photos):
                         raise Stop("재촬영 영상 수신 실패")
-                    changes=[review_scene_delta(a,b) for a,b in zip(originals,photos)]
+                    changes=[review_scene_delta(a,b,overhead=i==0) for i,(a,b) in enumerate(zip(originals,photos))]
                     if not any(c["changed"] for c in changes):
                         break
                     self.log("scene_settling",phase=phase,overhead=changes[0],wrist=changes[1])
@@ -450,7 +453,7 @@ class RuleRunner(Runner):
                 current_wrist = cv2.imread(str(self.wrist.out / current_frame))
                 if any(image is None for image in (viewed, viewed_wrist, current_wrist)):
                     raise Stop(f"{phase}: the paired review images could not be read")
-                changes = {"overhead": review_scene_delta(viewed, current),
+                changes = {"overhead": review_scene_delta(viewed, current, overhead=phase in ("descent","preclose")),
                            "wrist": review_scene_delta(viewed_wrist, current_wrist)}
                 check_marker()
                 if time.monotonic() >= self.deadline:
