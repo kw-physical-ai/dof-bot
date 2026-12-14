@@ -1,0 +1,66 @@
+{
+  "train": 12000,
+  "test_per_setting": 2000,
+  "policy": {
+    "paper": [
+      13,
+      117
+    ],
+    "vinyl": [
+      3,
+      170
+    ],
+    "plastic": [
+      13,
+      124
+    ]
+  },
+  "3": {
+    "1": {
+      "episodes": 2000,
+      "three": 749,
+      "floor_veto": 16,
+      "outside": 697,
+      "within_sim_180": 749
+    },
+    "3": {
+      "episodes": 2000,
+      "three": 737,
+      "floor_veto": 0,
+      "outside": 691,
+      "within_sim_180": 737
+    }
+  },
+  "6": {
+    "1": {
+      "episodes": 2000,
+      "three": 396,
+      "floor_veto": 193,
+      "outside": 697,
+      "within_sim_180": 396
+    },
+    "3": {
+      "episodes": 2000,
+      "three": 764,
+      "floor_veto": 29,
+      "outside": 697,
+      "within_sim_180": 764
+    }
+  },
+  "12": {
+    "1": {
+      "episodes": 2000,
+      "three": 18,
+      "floor_veto": 207,
+      "outside": 626,
+      "within_sim_180": 18
+    },
+    "3": {
+      "episodes": 2000,
+      "three": 341,
+      "floor_veto": 125,
+      "outside": 680,
+      "within_sim_180": 341
+    }
+  }
+}

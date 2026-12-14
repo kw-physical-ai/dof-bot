@@ -1,6 +1,6 @@
 # DOFBOT Test1 visual feedback
 
-[59건 수집·학습·실물 검증 기록](EXPERIMENTS_KO.md) · [3종 실행과 정지](SORT3_KO.md)
+[최종 발표 수치와 재현 방법](evidence/r17/README.md) · [수집·학습·실물 검증 기록](EXPERIMENTS_KO.md) · [3종 실행과 정지](SORT3_KO.md)
 
 `./Sort3.command check` · `./Sort3.command run`
 

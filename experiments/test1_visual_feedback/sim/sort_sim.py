@@ -126,7 +126,7 @@ def next_candidate(todo, origin):
     return min(itertools.permutations(todo), key=distance)[0]
 
 
-def episode(model, seed, training=False, baseline=False, trace=False, field_rules=False, *, on_complete=None, measurements=1, min_clearance=2.):
+def episode(model, seed, training=False, baseline=False, trace=False, field_rules=False, *, on_complete=None, measurements=1, min_clearance=2., fixed_order=False):
     if measurements < 1 or min_clearance < 2:
         raise ValueError("Invalid simulation settings")
     rng = random.Random(seed)
@@ -160,7 +160,11 @@ def episode(model, seed, training=False, baseline=False, trace=False, field_rule
                     continue
                 if sum(math.dist(xy, p) < 20 for p in recent) < 2:
                     in_range.append(blob)
-            todo = in_range
+            if fixed_order:
+                target = next((m for m in MATERIALS if m not in expected), None)
+                todo = [b for b in in_range if b["label"] == target]
+            else:
+                todo = in_range
         if not todo: break
         def priority(b):
             retries=sum(math.dist(b["xy"],p)<20 for p in recent)

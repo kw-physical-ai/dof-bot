@@ -1,0 +1,1761 @@
+{
+  "rule-sort.4Cp7zv": [
+    {
+      "t": 3.72,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 11.6,
+      "event": "visual_decision"
+    },
+    {
+      "t": 24.78,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 34.39,
+      "event": "visual_decision"
+    },
+    {
+      "t": 43.59,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 51.74,
+      "event": "visual_decision"
+    },
+    {
+      "t": 55.52,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 71.66,
+      "event": "visual_decision"
+    },
+    {
+      "t": 79.84,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 87.99,
+      "event": "visual_decision"
+    },
+    {
+      "t": 91.79,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 100.94,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 116.06,
+      "event": "visual_decision"
+    },
+    {
+      "t": 121.85,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 130.45,
+      "event": "visual_decision"
+    },
+    {
+      "t": 142.32,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 152.2,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 165.32,
+      "event": "visual_decision"
+    },
+    {
+      "t": 183.58,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 191.59,
+      "event": "visual_decision"
+    },
+    {
+      "t": 191.6,
+      "event": "transfer_complete",
+      "material": "paper",
+      "contact_seconds": 167.781
+    }
+  ],
+  "rule-sort.60yd4s": [
+    {
+      "t": 3.72,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 12.87,
+      "event": "visual_decision"
+    },
+    {
+      "t": 29.65,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 37.79,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 49.46,
+      "event": "visual_decision"
+    },
+    {
+      "t": 54.58,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 70.25,
+      "event": "visual_decision"
+    },
+    {
+      "t": 74.05,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 86.47,
+      "event": "visual_decision"
+    },
+    {
+      "t": 92.38,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 100.78,
+      "event": "visual_decision"
+    },
+    {
+      "t": 104.51,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 114.94,
+      "event": "visual_decision"
+    },
+    {
+      "t": 120.58,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 130.27,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 144.94,
+      "event": "visual_decision"
+    },
+    {
+      "t": 154.13,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 162.8,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 174.45,
+      "event": "visual_decision"
+    },
+    {
+      "t": 196.86,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 206.12,
+      "event": "visual_decision"
+    },
+    {
+      "t": 206.14,
+      "event": "transfer_complete",
+      "material": "vinyl",
+      "contact_seconds": 175.6969
+    },
+    {
+      "t": 220.92,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 243.85,
+      "event": "visual_decision"
+    },
+    {
+      "t": 258.92,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 269.06,
+      "event": "visual_decision"
+    },
+    {
+      "t": 275.06,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 286.0,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 299.26,
+      "event": "visual_decision"
+    }
+  ],
+  "rule-sort.H1F50w": [
+    {
+      "t": 3.78,
+      "event": "visual_review",
+      "material": "plastic"
+    },
+    {
+      "t": 12.65,
+      "event": "visual_decision"
+    },
+    {
+      "t": 28.31,
+      "event": "visual_review",
+      "material": "plastic"
+    },
+    {
+      "t": 33.17,
+      "event": "visual_decision"
+    },
+    {
+      "t": 41.44,
+      "event": "visual_review",
+      "material": "plastic"
+    },
+    {
+      "t": 47.32,
+      "event": "visual_decision"
+    },
+    {
+      "t": 56.58,
+      "event": "visual_review",
+      "material": "plastic"
+    },
+    {
+      "t": 62.23,
+      "event": "visual_decision"
+    },
+    {
+      "t": 65.3,
+      "event": "visual_review",
+      "material": "plastic"
+    },
+    {
+      "t": 69.98,
+      "event": "visual_decision"
+    },
+    {
+      "t": 73.11,
+      "event": "visual_review",
+      "material": "plastic"
+    },
+    {
+      "t": 78.51,
+      "event": "visual_decision"
+    },
+    {
+      "t": 80.64,
+      "event": "visual_review",
+      "material": "plastic"
+    },
+    {
+      "t": 86.04,
+      "event": "visual_decision"
+    },
+    {
+      "t": 90.1,
+      "event": "visual_review",
+      "material": "plastic"
+    },
+    {
+      "t": 95.76,
+      "event": "visual_decision"
+    },
+    {
+      "t": 97.84,
+      "event": "visual_review",
+      "material": "plastic"
+    },
+    {
+      "t": 102.78,
+      "event": "visual_decision"
+    },
+    {
+      "t": 109.13,
+      "event": "visual_review",
+      "material": "plastic"
+    },
+    {
+      "t": 114.23,
+      "event": "visual_review",
+      "material": "plastic"
+    },
+    {
+      "t": 119.58,
+      "event": "visual_decision"
+    },
+    {
+      "t": 126.04,
+      "event": "visual_review",
+      "material": "plastic"
+    },
+    {
+      "t": 131.63,
+      "event": "visual_decision"
+    },
+    {
+      "t": 145.84,
+      "event": "visual_review",
+      "material": "plastic"
+    },
+    {
+      "t": 151.23,
+      "event": "visual_decision"
+    },
+    {
+      "t": 169.9,
+      "event": "visual_review",
+      "material": "plastic"
+    },
+    {
+      "t": 176.65,
+      "event": "visual_decision"
+    },
+    {
+      "t": 176.67,
+      "event": "transfer_complete",
+      "material": "plastic",
+      "contact_seconds": 145.5852
+    }
+  ],
+  "rule-sort.NpSF6E": [
+    {
+      "t": 3.73,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 16.38,
+      "event": "visual_decision"
+    },
+    {
+      "t": 35.99,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 41.65,
+      "event": "visual_decision"
+    },
+    {
+      "t": 52.19,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 57.58,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 63.66,
+      "event": "visual_decision"
+    },
+    {
+      "t": 68.86,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 73.46,
+      "event": "visual_decision"
+    },
+    {
+      "t": 82.93,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 87.77,
+      "event": "visual_decision"
+    },
+    {
+      "t": 92.99,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 98.38,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 103.78,
+      "event": "visual_decision"
+    },
+    {
+      "t": 110.79,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 115.92,
+      "event": "visual_decision"
+    },
+    {
+      "t": 127.99,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 132.84,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 138.78,
+      "event": "visual_decision"
+    },
+    {
+      "t": 160.73,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 168.73,
+      "event": "visual_decision"
+    },
+    {
+      "t": 168.75,
+      "event": "transfer_complete",
+      "material": "vinyl",
+      "contact_seconds": 139.8874
+    },
+    {
+      "t": 180.06,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 185.2,
+      "event": "visual_decision"
+    },
+    {
+      "t": 193.66,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 198.6,
+      "event": "visual_decision"
+    },
+    {
+      "t": 202.39,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 206.78,
+      "event": "visual_decision"
+    },
+    {
+      "t": 214.92,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 219.32,
+      "event": "visual_decision"
+    },
+    {
+      "t": 222.93,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 227.26,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 232.69,
+      "event": "visual_decision"
+    },
+    {
+      "t": 239.33,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 245.0,
+      "event": "visual_decision"
+    },
+    {
+      "t": 257.99,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 263.33,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 270.47,
+      "event": "visual_decision"
+    },
+    {
+      "t": 288.66,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 299.17,
+      "event": "visual_decision"
+    },
+    {
+      "t": 299.2,
+      "event": "transfer_complete",
+      "material": "paper",
+      "contact_seconds": 272.3916
+    },
+    {
+      "t": 317.39,
+      "event": "visual_review",
+      "material": "plastic"
+    },
+    {
+      "t": 324.78,
+      "event": "visual_decision"
+    }
+  ],
+  "rule-sort.SQkKnh": [
+    {
+      "t": 3.66,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 16.26,
+      "event": "visual_decision"
+    },
+    {
+      "t": 30.79,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 37.44,
+      "event": "visual_decision"
+    },
+    {
+      "t": 57.78,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 66.18,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 71.59,
+      "event": "visual_decision"
+    },
+    {
+      "t": 79.52,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 87.13,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 92.72,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 98.32,
+      "event": "visual_decision"
+    },
+    {
+      "t": 105.26,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 109.92,
+      "event": "visual_decision"
+    },
+    {
+      "t": 121.98,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 127.14,
+      "event": "visual_decision"
+    },
+    {
+      "t": 177.32,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 191.83,
+      "event": "visual_decision"
+    },
+    {
+      "t": 191.85,
+      "event": "transfer_complete",
+      "material": "paper",
+      "contact_seconds": 130.3006
+    },
+    {
+      "t": 206.51,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 217.63,
+      "event": "visual_decision"
+    },
+    {
+      "t": 223.05,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 230.24,
+      "event": "visual_decision"
+    },
+    {
+      "t": 233.91,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 251.67,
+      "event": "visual_decision"
+    }
+  ],
+  "rule-sort.UZl8p0": [
+    {
+      "t": 3.73,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 12.89,
+      "event": "visual_decision"
+    },
+    {
+      "t": 30.79,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 38.66,
+      "event": "visual_decision"
+    },
+    {
+      "t": 45.19,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 54.52,
+      "event": "visual_decision"
+    },
+    {
+      "t": 57.66,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 68.79,
+      "event": "visual_decision"
+    },
+    {
+      "t": 73.66,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 85.79,
+      "event": "visual_decision"
+    },
+    {
+      "t": 93.79,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 105.95,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 118.88,
+      "event": "visual_decision"
+    },
+    {
+      "t": 141.07,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 151.08,
+      "event": "visual_decision"
+    },
+    {
+      "t": 151.09,
+      "event": "transfer_complete",
+      "material": "vinyl",
+      "contact_seconds": 120.201
+    }
+  ],
+  "rule-sort.ZD2G5C": [
+    {
+      "t": 3.72,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 13.32,
+      "event": "visual_decision"
+    },
+    {
+      "t": 28.93,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 36.32,
+      "event": "visual_decision"
+    },
+    {
+      "t": 53.32,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 63.98,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 70.65,
+      "event": "visual_decision"
+    },
+    {
+      "t": 77.85,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 84.99,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 91.87,
+      "event": "visual_decision"
+    },
+    {
+      "t": 102.53,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 108.11,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 114.51,
+      "event": "visual_decision"
+    },
+    {
+      "t": 121.4,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 128.27,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 134.39,
+      "event": "visual_decision"
+    },
+    {
+      "t": 142.79,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 149.93,
+      "event": "visual_decision"
+    },
+    {
+      "t": 160.92,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 166.06,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 172.45,
+      "event": "visual_decision"
+    },
+    {
+      "t": 190.65,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 196.66,
+      "event": "visual_decision"
+    },
+    {
+      "t": 196.67,
+      "event": "transfer_complete",
+      "material": "paper",
+      "contact_seconds": 174.4257
+    }
+  ],
+  "rule-sort.c90Ef7": [
+    {
+      "t": 3.72,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 17.39,
+      "event": "visual_decision"
+    },
+    {
+      "t": 29.12,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 35.04,
+      "event": "visual_decision"
+    },
+    {
+      "t": 44.78,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 49.65,
+      "event": "visual_decision"
+    },
+    {
+      "t": 53.51,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 58.17,
+      "event": "visual_decision"
+    },
+    {
+      "t": 66.78,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 71.37,
+      "event": "visual_decision"
+    },
+    {
+      "t": 75.12,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 80.04,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 85.91,
+      "event": "visual_decision"
+    },
+    {
+      "t": 91.18,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 96.52,
+      "event": "visual_decision"
+    },
+    {
+      "t": 108.12,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 113.51,
+      "event": "visual_decision"
+    },
+    {
+      "t": 131.78,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 137.29,
+      "event": "visual_decision"
+    },
+    {
+      "t": 137.3,
+      "event": "transfer_complete",
+      "material": "paper",
+      "contact_seconds": 115.6935
+    },
+    {
+      "t": 154.18,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 158.77,
+      "event": "visual_decision"
+    },
+    {
+      "t": 178.25,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 187.39,
+      "event": "visual_decision"
+    },
+    {
+      "t": 196.39,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 204.06,
+      "event": "visual_decision"
+    },
+    {
+      "t": 226.31,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 231.91,
+      "event": "visual_decision"
+    },
+    {
+      "t": 236.04,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 243.45,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 251.59,
+      "event": "visual_decision"
+    },
+    {
+      "t": 259.31,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 264.72,
+      "event": "visual_decision"
+    },
+    {
+      "t": 274.58,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 280.45,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 288.37,
+      "event": "visual_decision"
+    },
+    {
+      "t": 310.79,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 317.79,
+      "event": "visual_decision"
+    },
+    {
+      "t": 317.83,
+      "event": "transfer_complete",
+      "material": "vinyl",
+      "contact_seconds": 290.3611
+    }
+  ],
+  "rule-sort.d3PGDl": [
+    {
+      "t": 3.65,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 22.02,
+      "event": "visual_decision"
+    },
+    {
+      "t": 34.58,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 44.42,
+      "event": "visual_decision"
+    },
+    {
+      "t": 52.85,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 69.24,
+      "event": "visual_decision"
+    },
+    {
+      "t": 73.11,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 81.49,
+      "event": "visual_decision"
+    },
+    {
+      "t": 91.38,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 99.77,
+      "event": "visual_decision"
+    },
+    {
+      "t": 103.52,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 113.44,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 126.84,
+      "event": "visual_decision"
+    },
+    {
+      "t": 133.58,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 143.18,
+      "event": "visual_decision"
+    },
+    {
+      "t": 156.64,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 167.76,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 183.18,
+      "event": "visual_decision"
+    },
+    {
+      "t": 202.71,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 212.22,
+      "event": "visual_decision"
+    },
+    {
+      "t": 212.23,
+      "event": "transfer_complete",
+      "material": "paper",
+      "contact_seconds": 185.2858
+    }
+  ],
+  "rule-sort.fmk65T": [
+    {
+      "t": 3.7,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 14.09,
+      "event": "visual_decision"
+    },
+    {
+      "t": 26.69,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 37.31,
+      "event": "visual_decision"
+    },
+    {
+      "t": 46.7,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 57.1,
+      "event": "visual_decision"
+    },
+    {
+      "t": 60.97,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 75.83,
+      "event": "visual_decision"
+    },
+    {
+      "t": 83.04,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 92.42,
+      "event": "visual_decision"
+    },
+    {
+      "t": 96.17,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 110.35,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 122.68,
+      "event": "visual_decision"
+    },
+    {
+      "t": 129.23,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 136.84,
+      "event": "visual_decision"
+    },
+    {
+      "t": 149.44,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 158.35,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 167.76,
+      "event": "visual_decision"
+    },
+    {
+      "t": 185.96,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 200.22,
+      "event": "visual_decision"
+    },
+    {
+      "t": 200.24,
+      "event": "transfer_complete",
+      "material": "paper",
+      "contact_seconds": 170.3923
+    }
+  ],
+  "rule-sort.hpd5w3": [
+    {
+      "t": 3.78,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 11.63,
+      "event": "visual_decision"
+    },
+    {
+      "t": 37.11,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 44.03,
+      "event": "visual_decision"
+    },
+    {
+      "t": 54.31,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 62.44,
+      "event": "visual_decision"
+    },
+    {
+      "t": 67.44,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 76.57,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 84.71,
+      "event": "visual_decision"
+    },
+    {
+      "t": 90.37,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 100.04,
+      "event": "visual_decision"
+    },
+    {
+      "t": 111.97,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 119.84,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 128.23,
+      "event": "visual_decision"
+    },
+    {
+      "t": 146.84,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 160.1,
+      "event": "visual_decision"
+    },
+    {
+      "t": 160.12,
+      "event": "transfer_complete",
+      "material": "paper",
+      "contact_seconds": 130.9046
+    },
+    {
+      "t": 179.16,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 187.29,
+      "event": "visual_decision"
+    },
+    {
+      "t": 191.97,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 199.83,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 207.7,
+      "event": "visual_decision"
+    },
+    {
+      "t": 211.97,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 231.92,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 240.3,
+      "event": "visual_decision"
+    },
+    {
+      "t": 247.23,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 260.45,
+      "event": "visual_decision"
+    },
+    {
+      "t": 269.51,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 289.53,
+      "event": "visual_decision"
+    }
+  ],
+  "rule-sort.oRvOCc": [
+    {
+      "t": 3.71,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 31.92,
+      "event": "visual_decision"
+    },
+    {
+      "t": 50.78,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 58.38,
+      "event": "visual_decision"
+    },
+    {
+      "t": 75.78,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 86.9,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 99.58,
+      "event": "visual_decision"
+    },
+    {
+      "t": 104.71,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 114.58,
+      "event": "visual_decision"
+    },
+    {
+      "t": 123.25,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 132.65,
+      "event": "visual_decision"
+    },
+    {
+      "t": 138.52,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 153.16,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 165.78,
+      "event": "visual_decision"
+    },
+    {
+      "t": 174.44,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 184.3,
+      "event": "visual_decision"
+    },
+    {
+      "t": 195.98,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 207.36,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 218.96,
+      "event": "visual_decision"
+    },
+    {
+      "t": 242.92,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 258.18,
+      "event": "visual_decision"
+    },
+    {
+      "t": 258.2,
+      "event": "transfer_complete",
+      "material": "vinyl",
+      "contact_seconds": 220.0463
+    },
+    {
+      "t": 273.19,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 286.84,
+      "event": "visual_decision"
+    }
+  ],
+  "rule-sort.paper420c": [
+    {
+      "t": 3.78,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 14.9,
+      "event": "visual_decision"
+    },
+    {
+      "t": 29.44,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 34.31,
+      "event": "visual_decision"
+    },
+    {
+      "t": 52.24,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 59.63,
+      "event": "visual_decision"
+    },
+    {
+      "t": 65.98,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 73.1,
+      "event": "visual_decision"
+    },
+    {
+      "t": 84.23,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 91.9,
+      "event": "visual_decision"
+    },
+    {
+      "t": 96.98,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 101.93,
+      "event": "visual_decision"
+    },
+    {
+      "t": 109.58,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 114.43,
+      "event": "visual_decision"
+    },
+    {
+      "t": 127.43,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 133.1,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 163.24,
+      "event": "visual_decision"
+    },
+    {
+      "t": 183.23,
+      "event": "visual_review",
+      "material": "paper"
+    },
+    {
+      "t": 201.25,
+      "event": "visual_decision"
+    },
+    {
+      "t": 201.27,
+      "event": "transfer_complete",
+      "material": "paper",
+      "contact_seconds": 165.8244
+    }
+  ],
+  "rule-sort.q1uCR5": [
+    {
+      "t": 3.78,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 13.92,
+      "event": "visual_decision"
+    },
+    {
+      "t": 28.84,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 42.72,
+      "event": "visual_decision"
+    },
+    {
+      "t": 47.44,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 64.85,
+      "event": "visual_decision"
+    },
+    {
+      "t": 69.16,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 78.32,
+      "event": "visual_decision"
+    },
+    {
+      "t": 83.51,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 107.65,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 128.78,
+      "event": "visual_decision"
+    },
+    {
+      "t": 138.44,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 148.03,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 165.16,
+      "event": "visual_decision"
+    },
+    {
+      "t": 187.65,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 210.92,
+      "event": "visual_decision"
+    },
+    {
+      "t": 210.96,
+      "event": "transfer_complete",
+      "material": "vinyl",
+      "contact_seconds": 166.4018
+    }
+  ],
+  "rule-sort.t6nMDA": [
+    {
+      "t": 3.77,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 14.18,
+      "event": "visual_decision"
+    },
+    {
+      "t": 31.37,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 47.51,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 60.63,
+      "event": "visual_decision"
+    },
+    {
+      "t": 65.63,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 85.03,
+      "event": "visual_decision"
+    },
+    {
+      "t": 89.37,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 96.76,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 104.91,
+      "event": "visual_decision"
+    },
+    {
+      "t": 111.5,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 121.9,
+      "event": "visual_decision"
+    },
+    {
+      "t": 131.64,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 138.23,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 146.64,
+      "event": "visual_decision"
+    },
+    {
+      "t": 169.13,
+      "event": "visual_review",
+      "material": "vinyl"
+    },
+    {
+      "t": 178.39,
+      "event": "visual_decision"
+    },
+    {
+      "t": 178.41,
+      "event": "transfer_complete",
+      "material": "vinyl",
+      "contact_seconds": 148.417
+    }
+  ]
+}
