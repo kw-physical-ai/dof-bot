@@ -618,7 +618,9 @@ def run_locked(mode,settings,lock):
             obs=json.loads(latest.read_text())
             tracks=obs.get("tracks",{})
             reasons=[]
-            skipped=obs.get("proposal",{}).get("skipped",{})
+            proposal=obs.get("proposal",{})
+            skipped=proposal.get("skipped",{})
+            destinations={"paper":("blue","파랑"),"vinyl":("red","빨강"),"plastic":("green","초록")}
             status_text={"unconfirmed":"두 영상에서 위치 불일치 또는 후보 중복",
                          "edge_or_pad":"화면 가장자리 또는 색종이와 겹침",
                          "needs_rim_review":"입구 윤곽 불일치"}
@@ -626,6 +628,12 @@ def run_locked(mode,settings,lock):
                 status=tracks.get(key,{}).get("status")
                 if status!="candidate":
                     reasons.append(label+" "+status_text.get(status,"미확정"))
+                elif "known_pad_pixels" in proposal and destinations[key][0] not in proposal["known_pad_pixels"]:
+                    color,title=destinations[key]
+                    detail=obs.get("pad_issues",{}).get(color,"기준 위치 미확인")
+                    if detail.isascii():
+                        detail="윤곽 미확인"
+                    reasons.append(f"{label} 검출 · {title} 색종이 {detail} · 카메라 정렬 확인")
                 elif key in skipped:
                     reasons.append(label+" "+str(skipped[key])[:70])
             preview=data/"preview73/observation.json"

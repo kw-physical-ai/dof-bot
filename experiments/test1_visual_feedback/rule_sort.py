@@ -1293,7 +1293,7 @@ def pad_near(image, color, expected):
 def verify_pad(reference, current, color, expected):
     delta = pad_near(current, color, expected) - pad_near(reference, color, expected)
     if np.linalg.norm(delta) > 6:
-        raise Stop(f"{color}: the annotated pad shifted")
+        raise Stop(f"{color}: 기준 위치에서 {np.linalg.norm(delta):.1f}px 이동 (허용 6px)")
     return np.asarray(expected) + delta
 
 

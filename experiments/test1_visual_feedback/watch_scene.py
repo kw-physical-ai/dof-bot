@@ -180,13 +180,17 @@ def observe(args, first, second, joints, scratch, updates=None, recent=()):
     if pad_reference is None or pad_reference.shape != reference.shape:
         raise Stop("The pad reference must match the reviewed camera mode")
     pads = {}
+    pad_issues = {}
     for color, pixel in base["known_pad_pixels"].items():
         try:
             matched = [verify_pad(pad_reference, image, color, pixel).tolist() for image in images]
-        except (Stop, ValueError):
+        except (Stop, ValueError) as exc:
+            pad_issues[color] = str(exc).split(": ",1)[-1]
             continue
         if math.dist(*matched) <= 3:
             pads[color] = matched[-1]
+        else:
+            pad_issues[color] = "두 영상의 위치 차이가 3px 초과"
     if getattr(args, "completed_trial", []):
         from rule_sort import board_offsets, check_board_offsets
         if not pad_reference_path or not getattr(args, "pickup_bank", None):
@@ -219,7 +223,9 @@ def observe(args, first, second, joints, scratch, updates=None, recent=()):
         raise Stop("Fewer than two fixed pad references matched the reviewed scene")
 
     if getattr(args, "pickup_bank", None):
-        return full_scene_plan(args, first, second, scratch, base, joints, pads)
+        result = full_scene_plan(args, first, second, scratch, base, joints, pads)
+        result["pad_issues"] = pad_issues
+        return result
 
     reference_features = image_features(args.reference)
     scenes = [image_features(first), image_features(second)]
