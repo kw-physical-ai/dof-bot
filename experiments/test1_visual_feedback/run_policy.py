@@ -59,7 +59,24 @@ def empty_after_miss(folder, e, gray):
             and grip['resisted'] is False and grip['commanded']==175 and grip['measured'][5]>=173
             and pred['frame']==last('grasp_verdict')['frame'] and pred['wrist_used']
             and pred['verdict']=='miss' and pred['shared_score']<0 and pred['score']<0
-            and pred['flow_tracks']>=8 and pred['flow_score']<=-.15):
+            and grip.get('resisted_on_first_contact') is False):
+        return False
+    if pred['flow_tracks']<8:
+        if (grip['material']!='paper' or pred['shared_score']>-.4 or pred['score']>-.4
+                or move['measured'][5]<173 or move['fk_gap_mm']<55):
+            return False
+        closed=gray(log.parent/'wrist'/grip['frame'])
+        raised=gray(log.parent/'wrist'/pred['frame'])
+        # A retained textured fold should stay close to its position in the wrist image.
+        scores=[]
+        for y in range(210,411,60):
+            for x in range(120,581,60):
+                patch=closed[y-35:y+35,x-35:x+35]
+                if patch.std()>=12:
+                    scores.append(cv2.matchTemplate(raised[y-45:y+45,x-45:x+45],patch,cv2.TM_CCOEFF_NORMED).max())
+        if len(scores)<8 or max(scores)>.70 or np.median(scores)>.35:
+            return False
+    elif pred['flow_score']>-.15:
         return False
     for camera in ('','wrist'):
         a=gray(log.parent/camera/pred['frame'])

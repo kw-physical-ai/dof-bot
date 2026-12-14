@@ -2038,6 +2038,13 @@ def supervised_home(runner, reference, initial, before, frame):
                 raise Stop("Return feedback left the elevated path")
             runner.transit_tag = "empty_home"
             measured = runner.write(target,270)
+            if measured == current and max(abs(a-b) for a,b in zip(measured,target))>3:
+                time.sleep(.18)
+                measured=runner.rig.read()
+                if measured==current and not STOP.exists() and time.monotonic()<runner.deadline:
+                    check_board_offsets(board_offsets(reference,runner.stream.fresh()[0]))
+                    runner.log("home_retry_unchanged",measured=current,target=target)
+                    measured=runner.write(target,450)
             current = measured
             if (max(abs(a-b) for a,b in zip(measured,target))>3
                     or not 27<=measured[5]<=42 or not runner.finger_gap(measured)>=60):
