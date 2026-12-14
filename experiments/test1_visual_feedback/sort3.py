@@ -19,7 +19,6 @@ from wrist_center import trial_observation
 from grasp73 import approach_hint, combine
 
 ROOT = Path(__file__).resolve().parent
-TITLE = "DOFBOT | Overhead + wrist | Q stops"
 PROMPTS = {
     "prestart": "All 3 targets correct, workspace clear, ready to stop?",
     "descent": "Clear to descend? Check both fingers and nearby objects.",
@@ -94,15 +93,6 @@ def contact_frames(index, video, bounds):
 
 def review(event, folder, plan, release, score):
     phase, name = event["phase"], event["frame"]
-    left = jpeg((folder/name).read_bytes())
-    right = jpeg((folder/'wrist'/name).read_bytes())
-    frames, index = {}, None
-    if phase == "placement":
-        bounds = event['contact_window']
-        frames = dict(contact_frames(folder/'frames.jsonl', folder/'frames.mjpeg', bounds))
-        if len(frames) != bounds[1]-bounds[0]+1:
-            raise ValueError("Incomplete video")
-        index = min(frames, key=lambda n: abs(n-release))
     clicks = []
     if phase == "wrist_center":
         measurement = trial_observation(folder)
@@ -118,56 +108,8 @@ def review(event, folder, plan, release, score):
     if phase == "prestart" and plan.get("wrist_only"):
         score = "OBSERVE ONLY / no descent"
 
-    def click(kind,x,y,flags,data):
-        if kind != cv2.EVENT_LBUTTONDOWN or not 0 <= y < 480:
-            return
-        if (x >= 640) != (phase == 'wrist_center'):
-            return
-        if len(clicks) >= (2 if phase == 'preclose' else 1):
-            clicks.clear()
-        clicks.append([x % 640,y])
-
-    cv2.namedWindow(TITLE, cv2.WINDOW_AUTOSIZE)
-    cv2.setMouseCallback(TITLE,click)
-    try:
-        deadline = time.monotonic()+50
-        while time.monotonic() < deadline:
-            image = np.hstack((jpeg(frames[index]) if frames else left, right))
-            if phase == 'prestart':
-                for label in plan["routes"][0]["order"]:
-                    point = plan["objects"][label]
-                    x,y = map(round,point)
-                    cv2.drawMarker(image,(x,y),(0,150,255))
-                    cv2.putText(image,label,(x,y-14),0,.6,(0,0,180),2)
-            for x,y in clicks:
-                cv2.drawMarker(image,(round(x)+(640 if phase=='wrist_center' else 0),round(y)),(0,200,255))
-            action = PROMPTS.get(phase,"Unsupported: Q to stop")
-            if phase == "prestart" and plan.get("wrist_only"):
-                action = "Bottle marked, clear workspace and ready to stop?"
-            if phase == "prestart" and partial:
-                action = "Paper and vinyl targets correct, workspace clear, ready to stop?"
-            if event.get("return_only"):
-                action = "Return only. Q to stop."
-            extra = f"Contact frame {index} | Right: AFTER" if frames else score
-            extra = f"[{max(0, int(deadline-time.monotonic())+1)}s] {extra}"
-            footer = np.zeros((104,1280,3),np.uint8)
-            for row,s in enumerate([f"{event['t']:.1f}s   {event['material']}   {phase}   {extra}",
-                                    action, "Y confirm     Q stop     A adjust at preclose     R empty, clear approach return"]):
-                cv2.putText(footer,s,(14,26+32*row),0,.66,(230,240,250),1,cv2.LINE_AA)
-            cv2.imshow(TITLE,np.vstack((image,footer)))
-            key = cv2.waitKey(40)
-            if cv2.getWindowProperty(TITLE,cv2.WND_PROP_VISIBLE)<1:
-                key = 27
-            if frames and key in (106,108,117,111):
-                index = min(max(index+dict(j=-1,l=1,u=-10,o=10)[chr(key)],min(frames)),max(frames))
-                clicks.clear()
-            answer = decision(event,key,clicks,index)
-            if answer:
-                return answer
-        raise TimeoutError(f"{phase} 단계에서 50초 이내에 영상 확인 입력이 없었습니다.")
-    finally:
-        cv2.destroyAllWindows()
-        cv2.waitKey(1)
+    from web_review import ask
+    return ask(event,folder,plan,release,score,clicks)
 
 
 _review_socket = None
@@ -631,6 +573,8 @@ def run_locked(mode,settings,lock):
     if mode=="check":
         print(f"{len(order)}종 사전 검사 통과. 모터 동작 없음.")
         return
+    if "SORT3_REVIEW_FD" not in os.environ:
+        sys.exit("웹 확인 창이 연결되지 않았습니다. ./Sort3.command live 로 실행하세요.")
     cmd = [sys.executable,field/"test1.py","run","--rule-plan",plan,
            "--rule-release",release,"--rule-limit","1" if mode=="wrist" else "3","--pi-host-key-alias",os.environ["KEY_ALIAS"]]
     if mode == "wrist":

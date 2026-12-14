@@ -1,4 +1,4 @@
-"""Loopback-only, read-only alignment view. Acquire the Sort3 lock only while streaming."""
+"""Loopback-only alignment and supervised review. Acquire the Sort3 lock only while streaming."""
 import base64
 import fcntl
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -114,7 +114,32 @@ def main():
     from rule_sort import board_offsets
     ref=Path(os.environ['BUNDLE'])/'models/registered_board.jpg'
     feed=Feed(field,cfg,ref,board_offsets)
+    from web_review import Control
+    control=Control()
     class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            if (self.path!='/control' or self.headers.get('Host')!=URL.split('//')[1]
+                or self.headers.get('Origin')!=URL or self.headers.get('X-Review')!=control.token
+                or self.headers.get_content_type()!='application/json'):
+                self.send_error(403)
+                return
+            try:
+                length=int(self.headers.get('Content-Length','0'))
+                if not 0<length<=4096:raise ValueError('입력 길이 오류')
+                self.connection.settimeout(3)
+                req=json.loads(self.rfile.read(length))
+                if not isinstance(req,dict) or not isinstance(req.get('action'),str):
+                    raise ValueError('요청 형식 오류')
+                control.action(req)
+                code,body=200,b'{}'
+            except (TypeError,ValueError,TimeoutError) as exc:
+                code,body=409,json.dumps({'error':str(exc)}).encode()
+            self.send_response(code)
+            self.send_header('Content-Type','application/json')
+            self.send_header('Content-Length',str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
         def log_message(self,*args): pass
         def do_GET(self):
             if self.headers.get('Host')!=f'127.0.0.1:{PORT}' or self.headers.get('Sec-Fetch-Site')=='cross-site':
@@ -124,6 +149,13 @@ def main():
                 body,kind=(ROOT/'alignment.html').read_bytes(),'text/html; charset=utf-8'
             elif self.path=='/live':
                 body,kind=(ROOT/'live.html').read_bytes(),'text/html; charset=utf-8'
+            elif self.path=='/state':
+                body,kind=json.dumps(control.state()).encode(),'application/json'
+            elif self.path.startswith('/review/') and len(self.path.split('/'))==4:
+                body,kind=control.photo(*self.path.split('/')[2:]),'image/jpeg'
+                if not body:
+                    self.send_error(404)
+                    return
             elif self.path=='/reference.jpg':
                 body,kind=cv2.imencode('.jpg',feed.ref,[cv2.IMWRITE_JPEG_QUALITY,97])[1].tobytes(),'image/jpeg'
             elif self.path=='/frame':
@@ -134,6 +166,8 @@ def main():
             self.send_response(200)
             self.send_header('Cache-Control','no-store')
             self.send_header('X-Frame-Options','DENY')
+            self.send_header('X-Content-Type-Options','nosniff')
+            self.send_header('Content-Security-Policy',"default-src 'self'; img-src 'self' data:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
             self.send_header('Cross-Origin-Resource-Policy','same-origin')
             self.send_header('Content-Type',kind)
             self.send_header('Content-Length',str(len(body)))
