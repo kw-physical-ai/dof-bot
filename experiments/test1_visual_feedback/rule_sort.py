@@ -417,13 +417,24 @@ class RuleRunner(Runner):
                 pose=self.rig.read()
                 if not 27<=pose[5]<=42 or max(abs(a-b) for a,b in zip(context["measured"],pose))>2:
                     raise Stop("Open pose changed during camera measurement")
-                time.sleep(.18)
-                fresh, next_frame=self.frame(f"{phase}_recapture")
+                originals=[cv2.imread(str(folder/frame)) for folder in (self.out,self.wrist.out)]
+                for retry in range(4):
+                    check_marker()
+                    time.sleep(.18)
+                    fresh,next_frame=self.frame(f"{phase}_recapture")
+                    photos=[fresh,cv2.imread(str(self.wrist.out/next_frame))]
+                    if any(im is None for im in originals+photos):
+                        raise Stop("재촬영 영상 수신 실패")
+                    changes=[review_scene_delta(a,b) for a,b in zip(originals,photos)]
+                    if not any(c["changed"] for c in changes):
+                        break
+                    self.log("scene_settling",phase=phase,overhead=changes[0],wrist=changes[1])
+                else:
+                    raise Stop("재촬영 후에도 장면 변화 지속 · 상부 %dpx / 손목 %dpx" %
+                               tuple(c["largest_px"] for c in changes))
                 check_marker()
-                for folder, photo in ((self.out,fresh),(self.wrist.out,cv2.imread(str(self.wrist.out/next_frame)))):
-                    prior=cv2.imread(str(folder/frame))
-                    if prior is None or photo is None or review_scene_delta(prior,photo)["changed"]:
-                        raise Stop("Scene changed between camera measurements")
+                if max(abs(a-b) for a,b in zip(pose,self.rig.read()))>2:
+                    raise Stop("재촬영 중 관절 위치 변화")
                 self.log("recapture",phase=phase,frame=next_frame,previous=frame,measured=pose)
                 context["measured"]=pose
                 frame=next_frame

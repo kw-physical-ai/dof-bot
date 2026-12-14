@@ -242,7 +242,7 @@ def follow_clip(folder, segment, camera, current, alignment):
         grid=np.float32([(x,y) for x in (-4,0,4) for y in (-4,0,4)])
         points=(tips[:,None,:]+grid).reshape(-1,2)
         steps=None
-        for size in (21,15,27):
+        for size in (21,15,27,35,43,11):
             opts=dict(winSize=(size,size),maxLevel=2)
             nxt,ok,err=cv2.calcOpticalFlowPyrLK(prev,frame,points,None,**opts)
             if not np.isfinite(nxt).all():
@@ -276,8 +276,12 @@ def follow_clip(folder, segment, camera, current, alignment):
     actual=tips-initial
     expected=dst-src
     spread=tips[0]-tips[1]
-    if (np.linalg.norm(spread)<35 or np.linalg.norm(spread-(dst[0]-dst[1]))>15
-            or np.linalg.norm(actual[0]-actual[1]-(expected[0]-expected[1]))>10
+    # Optical flow follows a patch fixed on each finger, not necessarily the link centre.
+    residual=np.linalg.norm(actual-expected,axis=1)
+    anchored=(np.max(np.linalg.norm(initial-src,axis=1))<=12 and np.max(residual)<=7
+              and alignment['lateral_mm']<=4 and count>=20)
+    if (np.linalg.norm(spread)<35 or (not anchored and np.linalg.norm(spread-(dst[0]-dst[1]))>15)
+            or (not anchored and np.linalg.norm(actual[0]-actual[1]-(expected[0]-expected[1]))>10)
             or np.any(np.sum(actual*expected,axis=1)<=0)
             or np.any(np.linalg.norm(actual-expected,axis=1)>20)):
         return None
