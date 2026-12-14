@@ -27,11 +27,28 @@ with (root/'frames.jsonl').open('rb') as index,(root/'frames.mjpeg').open('rb') 
             if time.monotonic_ns()-meta['monotonic_ns']>1000000000:break
             if meta['offset']+meta['bytes']>size:continue
             video.seek(meta['offset'])
-            sys.stdout.buffer.write(video.read(meta['bytes']))
+            data=video.read(meta['bytes'])
+            if meta.get('motion'):
+                # Preview only. The archived JPEG remains byte-for-byte unchanged.
+                payload=b'DOF1'+json.dumps({k:meta[k] for k in ('frame','motion','monotonic_ns')}).encode()
+                data=data[:2]+bytes([255,239])+(len(payload)+2).to_bytes(2,'big')+payload+data[2:]
+            sys.stdout.buffer.write(data)
             sys.stdout.buffer.flush()
             prev=meta['frame']
             break
 """
+
+def metadata(raw):
+    if raw[:4]!=bytes([255,216,255,239]) or raw[6:10]!=b'DOF1':
+        return {}
+    size=int.from_bytes(raw[4:6],'big')
+    if not 6<size<=2048 or len(raw)<4+size:
+        return {}
+    try:
+        return json.loads(raw[10:4+size])
+    except ValueError:
+        return {}
+
 
 def busy(path):
     with path.open('a') as fd:

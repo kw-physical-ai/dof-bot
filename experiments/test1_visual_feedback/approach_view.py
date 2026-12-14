@@ -6,10 +6,10 @@ import cv2
 import numpy as np
 
 
-def seed(field, trial, event, raw):
+def seed(field, trial, event, raw, camera=None):
     path = field/'.sort3.track'
     tmp = field/'.sort3.track.tmp'
-    tmp.write_text(json.dumps(dict(trial=trial, pixel=event['pixel'], material=event['material'],
+    tmp.write_text(json.dumps(dict(trial=trial, camera=camera, pixel=event['pixel'], material=event['material'],
                                    jpeg=base64.b64encode(raw).decode())))
     tmp.replace(path)
 
@@ -61,7 +61,7 @@ class Monitor:
         self.trial = trial
         self.version = None
 
-    def update(self, image):
+    def update(self, image, meta=None):
         try:
             stat = self.path.stat()
             version = stat.st_ino, stat.st_mtime_ns
@@ -74,7 +74,21 @@ class Monitor:
                 if ref is None or ref.shape != image.shape[:2]:
                     return ''
                 self.ref, self.data, self.version = ref, data, version
-            return describe(self.ref, cv2.cvtColor(image, cv2.COLOR_BGR2GRAY),
-                            self.data['pixel'], self.data['material'])
+            current=cv2.cvtColor(image,cv2.COLOR_BGR2GRAY)
+            pixel,name=self.data['pixel'],self.data['material']
+            message=describe(self.ref,current,pixel,name)
+            camera=self.data.get('camera')
+            if not camera or not meta:
+                return message
+            import approach_geometry as geo
+            q,kind=geo.pose_at(meta)
+            shift=match(self.ref,current,pixel)
+            if q is None or shift is None:
+                return message+' · 상대 위치 미확인'
+            row=geo.estimate(camera,q,np.add(pixel,shift),name)
+            support=geo.finger_support(self.ref,current,camera,q)
+            geo.draw(image,row)
+            status='양쪽 투영 겹침' if len(support)==2 and min(support)>=.2 else '손끝 미확인'
+            return f'{message} · {kind} · {geo.text(row)} · {status}'
         except (KeyError, OSError, TypeError, ValueError, cv2.error):
             return ''

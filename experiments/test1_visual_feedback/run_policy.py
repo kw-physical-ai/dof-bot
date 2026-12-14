@@ -73,6 +73,10 @@ def assess(events,folder,plan,prediction):
         shift=match(ref,image,point)
         if shift is None or math.hypot(*shift)>4:
             return None
+        from approach_geometry import check_alignment
+        alignment=check_alignment(ref,image,plan['camera_override'],ac,e)
+        if not alignment['aligned']:
+            return None
         if phase=='descent':
             if 'proposed' in e and e['measured'][5]<=42:
                 return passed('pickup stable before descent',texture_delta=shift)

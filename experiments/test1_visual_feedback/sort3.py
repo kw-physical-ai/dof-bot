@@ -342,7 +342,7 @@ def _supervise(stream, stage, process):
             if kind == "acquire" and path:
                 try:
                     download(path, folder, e["frame"])
-                    approach_view.seed(field,trial,e,(folder/e["frame"]).read_bytes())
+                    approach_view.seed(field,trial,e,(folder/e["frame"]).read_bytes(),plan.get("camera_override"))
                 except (OSError, ValueError, sp.SubprocessError, cv2.error) as exc:
                     print("Pickup overlay unavailable:",type(exc).__name__,flush=True)
         if kind == "acquire":
@@ -367,6 +367,10 @@ def _supervise(stream, stage, process):
             if ac and ac["material"] == e["material"] and (folder/ac["frame"]).is_file():
                 score = approach_view.describe(cv2.imread(str(folder/ac["frame"]),0),
                                                cv2.imread(str(folder/name),0),ac["pixel"],ac["material"])
+                if plan.get("camera_override") and "measured" in e:
+                    from approach_geometry import checkpoint
+                    info=checkpoint(folder,plan,ac,e)
+                    score += " · "+info["message"]
                 if e["phase"]=="preclose":
                     from close_model import advise
                     hint = advise(weights_path.with_name("close.json"),cv2.imread(str(folder/name),0),

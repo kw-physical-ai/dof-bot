@@ -193,6 +193,7 @@ class FrameStream:
         self.condition = threading.Condition()
         self.latest = None
         self.last_frame_at = 0.
+        self.motion = None
         self.index = 0
         self.phase = "startup"
         self.error = None
@@ -255,6 +256,7 @@ class FrameStream:
                             del buffer[:start]
                             break
                         received = time.monotonic()
+                        motion = self.motion
                         jpg = bytes(buffer[start:end+2])
                         del buffer[:end+2]
                         image = cv2.imdecode(np.frombuffer(jpg, np.uint8), cv2.IMREAD_COLOR)
@@ -277,7 +279,7 @@ class FrameStream:
                             self.index += 1
                             log.write(json.dumps({"frame": self.index, "t": round(time.monotonic()-self.start, 4),
                                                   "phase": self.phase, "offset": offset, "bytes": len(jpg),
-                                                  "monotonic_ns": time.monotonic_ns(), **metrics})+"\n")
+                                                  "monotonic_ns": round(received*1e9), "motion":motion, **metrics})+"\n")
                             self.latest = (image, jpg, self.index)
                             self.last_frame_at = received
                             offset += len(jpg)
@@ -320,6 +322,12 @@ class RuleRunner(Runner):
             data["resisted"] = abs(data["commanded"] - data["measured"][5]) >= 3
             self.final_grip_resistance = data["resisted"]
         if hasattr(self, "stream"):
+            # Attach the last readback and the in-flight command to the camera index.
+            if event=="command" and getattr(self.stream,"motion",None):
+                self.stream.motion=dict(q=self.stream.motion["q"],goal=list(map(int,data["target"])),
+                                        ns=time.monotonic_ns(),ms=int(data["duration_ms"]))
+            elif event in ("start","feedback","empty_home_plan","moved","descended"):
+                self.stream.motion=dict(q=list(map(int,data["joints"] if event=="start" else data["measured"])))
             self.stream.phase = f"{event}:{data.get('phase', data.get('tag', ''))}"
             data["camera_frame"] = self.stream.index
         if hasattr(self, "wrist"):
@@ -819,10 +827,16 @@ class RuleRunner(Runner):
         route.append(q_to)
         self.log("vertical_route", material="paper", waypoints=route, start_xyz=start.round(1), end_xyz=goal.round(1))
         measured = q_from
-        for target in route:
+        for index,target in enumerate(route):
             kind, measured = super().descend_joints(measured, target, **kwargs)
             if kind == "contact":
                 return kind, measured
+            if len(route)>=4 and index+1==len(route)//2:
+                _,frame=self.frame("paper_mid_descent")
+                decision=self.visual_gate("descent",frame,material="paper",measured=self.rig.read(),
+                                          proposed=q_to,midway=True)
+                if decision["action"]!="proceed":
+                    raise Stop("Mid-descent alignment not verified")
         return kind, measured
 
     def choose_pitch(self, xyz, seed, jaw):
