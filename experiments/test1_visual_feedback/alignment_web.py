@@ -121,6 +121,11 @@ def main():
     from rule_sort import board_offsets
     ref=Path(os.environ['BUNDLE'])/'models/registered_board.jpg'
     feed=Feed(field,cfg,ref,board_offsets)
+    from approach_geometry import calibration_zones
+    from live_registration import registered_scene
+    annotations=Path(os.environ['DATA'])/'night-scene.reviewed/renewed-three-materials/annotations.json'
+    scene=registered_scene(json.loads(annotations.read_text()),cfg.get('reference_x',0))
+    zones=calibration_zones(scene['camera_override'])
     from web_review import Control
     control=Control()
     class Handler(BaseHTTPRequestHandler):
@@ -157,7 +162,7 @@ def main():
             elif self.path=='/live':
                 body,kind=(ROOT/'live.html').read_bytes(),'text/html; charset=utf-8'
             elif self.path=='/state':
-                body,kind=json.dumps(control.state()).encode(),'application/json'
+                body,kind=json.dumps(dict(control.state(),zones=zones)).encode(),'application/json'
             elif self.path=='/reference.jpg':
                 body,kind=cv2.imencode('.jpg',feed.ref,[cv2.IMWRITE_JPEG_QUALITY,97])[1].tobytes(),'image/jpeg'
             elif self.path=='/frame':

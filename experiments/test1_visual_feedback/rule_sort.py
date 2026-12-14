@@ -394,14 +394,14 @@ class RuleRunner(Runner):
         for attempt in range(3):
             review = self.out / f"review-{frame}.json"
             overhead, wrist = self.frames_by_name[frame]
-            self.log("visual_review", phase=phase, frame=frame, response=review.name,
+            self.log("visual_review", phase=phase, frame=frame, response=review.name, capture_attempt=attempt+1,
                      overhead_image_index=overhead, wrist_image_index=wrist, **context)
             expires = min(self.deadline, time.monotonic() + 60)
             while time.monotonic() < expires:
                 check_marker()
                 decision = load(review) if review.is_file() else {}
                 action = decision.get("action")
-                if action in {"proceed", "adjust", "stop"}:
+                if action in {"proceed", "adjust", "stop", "recapture"}:
                     break
                 time.sleep(.25)
             else:
@@ -409,6 +409,25 @@ class RuleRunner(Runner):
                 reason = "visual review timed out" if stopped else "no visual decision before timeout"
                 raise Stop(f"{phase}: {reason}")
 
+            if action == "recapture":
+                check_marker()
+                if (attempt>=2 or phase not in ("descent","preclose") or return_only
+                        or context.get("return_only") or context.get("retreat_requested")):
+                    raise Stop("Invalid request to repeat camera measurement")
+                pose=self.rig.read()
+                if not 27<=pose[5]<=42 or max(abs(a-b) for a,b in zip(context["measured"],pose))>2:
+                    raise Stop("Open pose changed during camera measurement")
+                time.sleep(.18)
+                fresh, next_frame=self.frame(f"{phase}_recapture")
+                check_marker()
+                for folder, photo in ((self.out,fresh),(self.wrist.out,cv2.imread(str(self.wrist.out/next_frame)))):
+                    prior=cv2.imread(str(folder/frame))
+                    if prior is None or photo is None or review_scene_delta(prior,photo)["changed"]:
+                        raise Stop("Scene changed between camera measurements")
+                self.log("recapture",phase=phase,frame=next_frame,previous=frame,measured=pose)
+                context["measured"]=pose
+                frame=next_frame
+                continue
             open_return = (phase in {"descent", "preclose", "wrist_center"} and action == "stop"
                            and decision.get("clear_for_open_return") is True)
             if return_only and action != "stop":
@@ -812,22 +831,43 @@ class RuleRunner(Runner):
 
     def paper_clearance_pose(self, q):
         """Select a nearby higher endpoint before requesting descent review."""
+        from test1_metric_plan import reject_contact_pose
         origin = self.arm.measure(q)["gripping_point_mm"]
+        candidates = []
         for rise in range(4):
-            candidate = list(q)
-            candidate[1] += rise
-            xyz = self.arm.measure(candidate)["gripping_point_mm"]
-            if rise and (xyz[2] <= origin[2] or math.dist(xyz[:2],origin[:2])>4):
-                break
-            if self.finger_gap([*candidate[:5],175]) < 10:
-                continue
-            if min(self.finger_gap([*candidate[:5],j]) for j in range(q[5],176)) >= 10:
+            for bend in (0,1,-1,2,-2,3,4,5,6):
+                candidate = list(q)
+                candidate[1] += rise
+                candidate[2] += bend
+                candidate[3] -= bend
+                if not all(0<=v<=180 for v in candidate[1:4]):
+                    continue
+                lagged = candidate.copy()
+                lagged[1] -= 2
+                try:
+                    reject_contact_pose(candidate)
+                    reject_contact_pose(lagged)
+                except ValueError:
+                    continue
+                xyz = self.arm.measure(candidate)["gripping_point_mm"]
+                shift = math.dist(xyz[:2],origin[:2])
+                dz = xyz[2]-origin[2]
+                if shift>4 or not 0<=dz<=10 or lagged[1]<0:
+                    continue
+                if self.finger_gap([*lagged[:5],175])<6 or self.finger_gap([*candidate[:5],175])<10:
+                    continue
+                candidates.append((dz+shift+abs(bend)*.25,candidate,lagged))
+        for _,candidate,lagged in sorted(candidates):
+            if (all(self.finger_gap([*candidate[:5],j])>=10 for j in range(q[5],176))
+                    and all(self.finger_gap([*lagged[:5],j])>=6 for j in range(q[5],176))):
                 return candidate
         raise Stop("No nearby paper pose retains closing clearance")
 
     def descend_joints(self, q_from, q_to, **kwargs):
         if self.active_grasp == "paper":
-            q_to = self.paper_clearance_pose(q_to)
+            # The base runner uses this same list for its post-descent servo
+            # compensation. Keep it on the clearance-adjusted endpoint.
+            q_to[:] = self.paper_clearance_pose(q_to)
         if self.active_grasp:
             _, frame = self.frame(f"{self.active_grasp}_before_descent")
             review = self.visual_gate("descent", frame, material=self.active_grasp,
@@ -921,7 +961,7 @@ class RuleRunner(Runner):
             raise Stop("Finger position could not be verified at hover")
         observed = np.array([x.mean(), y.mean()])
         error = camera_point(observed, predicted[2], self.cam)[:2] - predicted[:2]
-        self.log("fingers", frames=[a, b], predicted_px=pixel.round(1), observed_px=observed.round(1),
+        self.log("fingers", frames=[a, b], measured=q, predicted_px=pixel.round(1), observed_px=observed.round(1),
                  correction_mm=error.round(1), changed_px=len(x))
         if np.linalg.norm(error) > 25:
             raise Stop("Finger correction exceeded the rule trial limit")

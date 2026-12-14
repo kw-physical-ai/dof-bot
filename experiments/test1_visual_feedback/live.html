@@ -16,7 +16,7 @@ footer{margin:13px 0;color:#b6c7d5;line-height:1.6}small{font-size:14px}#time,na
 <main><div class="row" id="tools"><div id="message" role="status">제어 연결 중</div><nav><button id="start" disabled>자동실행</button><button id="home" disabled>기본자세</button></nav></div>
 <div id="choice">기본 자세 복귀 → 종이 → 비닐 → 페트병　·　시작 전 집게와 복귀 경로, 작업 공간을 비워 주세요. 실행 중 이 창을 열어 두세요.</div>
 <div id="alert" role="alert"></div>
-<div id="tracking" style="line-height:1.6;color:#ffe199"></div><small id="legend" hidden>노랑 원 = 목표　하늘색 원 = 집게 추정 중심　십자 = 목표 높이에 투영한 집게 중심</small><section id="cameras"><figure><figcaption>상부 카메라<span></span></figcaption><div><img alt=""><em>영상 수신 중</em></div></figure>
+<small id="zoneKey" hidden>보정 범위　<span style="color:#6be2ff">종이 중심</span> · <span style="color:#ffbd53">비닐 매듭</span> · <span style="color:#ec90ff">병 입구</span>　점은 추천 배치입니다. 물체 중심과 매듭, 입구를 맞춰 주세요.</small><div id="tracking" style="line-height:1.6;color:#ffe199"></div><small id="legend" hidden>노랑 원 = 목표　하늘색 원 = 집게 추정 중심　십자 = 목표 높이에 투영한 집게 중심</small><section id="cameras"><figure><figcaption>상부 카메라<span></span></figcaption><div><img alt=""><canvas id="zones" width="640" height="480" hidden style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none"></canvas><em>영상 수신 중</em></div></figure>
 <figure><figcaption>손목 카메라<span></span></figcaption><div><img alt=""><em>영상 수신 중</em></div></figure></section>
 <footer><small>실시간 영상은 클릭하면 확대됩니다. 정지 요청은 네트워크를 사용합니다. 현장 전원 차단 수단을 확보하세요.</small><small id="time"></small></footer></main>
 <script>
@@ -55,12 +55,28 @@ async function poll(){
 setInterval(()=>{if(performance.now()-seen>1800)connected=false;controls()},120);
 for(const v of views)v.onclick=()=>{const focus=sec.classList.toggle('focus');views.forEach(w=>w.hidden=focus&&w!==v)};
 function show(i,src,reason){let v=views[i],label=v.querySelector('span');label.textContent=src?'● 실시간':'대기';label.className=src?'live':'';v.querySelector('em').textContent=src?'':reason;if(src)v.querySelector('img').src='data:image/jpeg;base64,'+src}
-function wait(s){paired=false;$('legend').hidden=true;$('tracking').textContent='';mode.textContent='영상 대기';mode.className='';show(0,null,s);show(1,null,s)}
+function zones(show){
+ const canvas=$('zones'), data=state?.zones;
+ canvas.hidden=$('zoneKey').hidden=!show||!data?.paper;
+ if(canvas.hidden)return;
+ const c=canvas.getContext('2d');
+ c.clearRect(0,0,640,480);
+ for(const [name,color] of Object.entries({paper:'#6be2ff',vinyl:'#ffbd53',plastic:'#ec90ff'})){
+  const [x,y,label]={paper:[362,345,'종이'],vinyl:[278,311,'매듭'],plastic:[159,356,'병 입구']}[name];
+  c.beginPath();c.arc(x,y,6,0,Math.PI*2);c.fillStyle=color;c.fill();
+  c.strokeStyle='#0c2130';c.lineWidth=2;c.stroke();
+  c.font='bold 13px sans-serif';c.textAlign='center';c.lineWidth=3;
+  c.strokeText(label,x,y-12);c.fillText(label,x,y-12);
+  c.beginPath();data[name].forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));c.closePath();
+  c.strokeStyle='#12212c99';c.lineWidth=3;c.stroke();c.strokeStyle=color;c.lineWidth=1.6;c.stroke()
+ }
+}
+function wait(s){zones(false);paired=false;$('legend').hidden=true;$('tracking').textContent='';mode.textContent='영상 대기';mode.className='';show(0,null,s);show(1,null,s)}
 let last=-1,when=0,paired=false;
 async function tick(){
  try{let f=await (await fetch('/frame',{signal:AbortSignal.timeout(1700)})).json();
  if(f.message)wait(f.message);
- else if(f.seq!==last){last=f.seq;when=Date.now();paired=Boolean(f.jpeg&&f.wrist);$('tracking').textContent=f.tracking||'';$('legend').hidden=!f.tracking;show(0,f.jpeg);show(1,f.wrist,'손목 카메라 연결 중');mode.className='live';mode.textContent=f.trial?'실행 영상':'관찰 영상';$('time').textContent=new Date().toLocaleTimeString('ko-KR',{hour12:false})+' 수신'}
+ else if(f.seq!==last){last=f.seq;when=Date.now();paired=Boolean(f.jpeg&&f.wrist);zones(!f.trial);$('tracking').textContent=f.tracking||'';$('legend').hidden=!f.tracking;show(0,f.jpeg);show(1,f.wrist,'손목 카메라 연결 중');mode.className='live';mode.textContent=f.trial?'실행 영상':'관찰 영상';$('time').textContent=new Date().toLocaleTimeString('ko-KR',{hour12:false})+' 수신'}
  else if(Date.now()-when>1400)wait('영상 지연 중')
  }catch{wait('연결 재시도 중')}setTimeout(tick,60)}
 poll();tick()

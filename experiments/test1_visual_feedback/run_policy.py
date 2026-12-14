@@ -94,18 +94,23 @@ def assess(events,folder,plan,prediction):
             return None
         from approach_geometry import check_alignment
         alignment=check_alignment(ref,image,plan['camera_override'],ac,e)
+        local=None
         if not alignment['aligned']:
-            return None
+            from local_jaws import track
+            local=track(folder,segment,plan['camera_override'],ref,image,alignment)
+            if not local:
+                return None
         if phase=='descent':
             if 'proposed' in e and e['measured'][5]<=42:
-                return passed('pickup stable before descent',texture_delta=shift)
+                return passed('paired jaw motion and stable target' if local else 'pickup stable before descent',
+                              texture_delta=shift,local_tips=local)
         elif (name=='plastic' and e.get('requires_exterior_sides') is True
               and e.get('full_close_gap_mm',0)>=6 and 27<=e['measured'][5]<=42
               and exterior_neck(ref,image,point,alignment['tips'])):
             return passed('stationary rim between two exterior tips',exterior_sides_confirmed=True)
         elif name in ('paper','vinyl') and e['full_close_gap_mm']>=6 and e['measured'][5]<=42:
             if flanks(image,np.add(point,shift)):
-                return passed('stable texture with opposing dark edges',texture_delta=shift)
+                return passed('stable texture with opposing dark edges',texture_delta=shift,local_tips=local)
         return None
     if phase=='lift':
         if (prediction and prediction.get('frame')==e['frame'] and prediction.get('material')==name
@@ -122,7 +127,10 @@ def assess(events,folder,plan,prediction):
             if max(abs(a-b) for a,b in zip(q[1:5],[150,0,0,90]))<=3:
                 return passed('raised pose with sustained jaw load',retained_after_motion=True)
         elif latest('carry_verdict')['retained_after_motion']:
-            target=latest('fixed_placement')['holding_targets'][-1]
+            command=next(row for row in reversed(segment) if row['event'] in
+                         ('fixed_placement','drop_target') and row.get('material')==name)
+            target=(command['target'] if command['event']=='drop_target'
+                    else command['holding_targets'][-1])
             if max(abs(a-b) for a,b in zip(e['measured'][:5],target[:5]))<=3:
                 return passed('verified fixed release pose')
     if phase=='placement':

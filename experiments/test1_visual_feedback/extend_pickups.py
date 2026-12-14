@@ -12,7 +12,12 @@ def extend(original, labelled, output):
         arrays={k:old[k] for k in old.files}
     arrays['vinyl']=np.concatenate([arrays['vinyl'],extra['vinyl']])
     arrays['paper_detail']=np.concatenate([arrays.get('paper_detail',extra['paper'][:0]),extra['paper']])
-    x,y=[int(v/2) for v in json.loads((labelled/'plan.json').read_text())['objects']['vinyl']]
+    labels=json.loads((labelled/'plan.json').read_text())['objects']
+    # Avoid adding the green pad as part of a rim template near the border.
+    px,py=labels['plastic']
+    if min(px,py,639-px,479-py)>=60:
+        arrays['plastic_detail']=np.concatenate([arrays.get('plastic_detail',extra['plastic'][:0]),extra['plastic']])
+    x,y=[int(v/2) for v in labels['vinyl']]
     patch=features(labelled/'before.jpg')[y-32:y+33,x-32:x+33,0]
     if patch.shape!=(65,65):
         raise ValueError('Clipped knot')

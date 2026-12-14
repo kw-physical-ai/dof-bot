@@ -273,6 +273,9 @@ def _supervise(stream, stage, process):
             prediction = None
             lift_score = None
             release = None
+        if kind == "fingers" and path and e.get("measured") and len(e.get("frames",[]))==2:
+            for photo in e["frames"]:
+                download(path,folder,photo)
         if kind == "release_start":
             release = e["camera_frame"]
         if kind not in ("visual_review","grip"):
@@ -285,6 +288,7 @@ def _supervise(stream, stage, process):
             lift_score = None
             continue
         score = ""
+        info = {}
         if e["phase"] in ("descent","preclose"):
             import approach_view
             ac = next((r for r in reversed(events) if r["event"]=="acquire"), None)
@@ -359,9 +363,21 @@ def _supervise(stream, stage, process):
                  "lift":"들림","carry":"이송","before_release":"놓기","placement":"도착"}.get(phase,phase)
         material = {"paper":"종이","vinyl":"비닐","plastic":"페트병"}.get(e.get("material"),"")
         if answer is None:
+            margin = info.get("calibration_margin_mm")
+            outside = margin is not None and margin < 0
             reason = f"{material} {label} 자동 판정 불충분".strip()
-            answer = dict(action="stop",reason=reason)
-            print("단계 · 자동 정지 ·",reason,score[:130],flush=True)
+            if outside:
+                reason = f"{material} · 보정 범위 밖 {abs(margin):.1f} mm · 기본자세 복귀 후 표시선 확인"
+            attempt = e.get("capture_attempt",3)
+            if (phase in ("descent","preclose") and material and info and not outside
+                    and not info.get("aligned") and attempt in (1,2)
+                    and not e.get("return_only") and not e.get("retreat_requested")
+                    and 27<=e["measured"][5]<=42):
+                answer = dict(action="recapture",reason=reason)
+                print(f"단계 · {material} {label} · 두 카메라 재촬영 {attempt+1}/3",flush=True)
+            else:
+                answer = dict(action="stop",reason=reason)
+                print("단계 · 자동 정지 ·",reason,info.get("message",score)[:130],flush=True)
         else:
             print("단계 ·",material,label,"· 자동 판정",flush=True)
         response = "review-"+name+".json"
@@ -469,7 +485,7 @@ def run_locked(mode,settings,lock):
     shift=session_shift()
     print("상부 카메라 기준점 보정(px)",shift)
     pickup_name=settings.get("pickup_bank","sorter49.npz")
-    if pickup_name not in ("sorter49.npz","pickups74.npz","pickups76.npz"):
+    if pickup_name not in ("sorter49.npz","pickups74.npz","pickups76.npz","pickups77.npz","pickups78.npz"):
         sys.exit("알 수 없는 집기 모델입니다.")
     if mode=="preview" or (issues and camera and stopped and mode in ("check","run")):
         from preview73 import capture
@@ -537,6 +553,7 @@ def run_locked(mode,settings,lock):
         if not Path(env["MODEL"]).is_file():
             sys.exit("추가 집기 예시 파일이 없습니다.")
     print("두 카메라에서 세 물체와 색종이를 찾고 있습니다.", flush=True)
+    observed_after=time.time()
     cycle=["bash","host_cycle.sh",mode if mode in ("wrist","pair","plastic") else "batch"]
     for attempt in range(3):
         proc = sp.run(cycle,env=env,stdout=sp.PIPE,stderr=sp.STDOUT,text=True)
@@ -552,14 +569,31 @@ def run_locked(mode,settings,lock):
         sys.exit("시작 보류. 팔이 관찰 자세와 다릅니다. 집게와 본체 고정 상태, 작업판 정렬을 현장에서 확인하세요. 자동 복귀하지 않습니다.")
     print(proc.stdout,flush=True)
     if proc.returncode:
-        if any(msg in proc.stdout for msg in ("Incomplete batch.", "Paper and vinyl both required",
-                                                "Requested material unavailable")):
-            tracks=json.loads((data/"live-host/latest.json").read_text()).get("tracks",{})
-            missing=[label+" "+str(tracks.get(key,{}).get("status","미검출"))
-                     for key,label in (("paper","종이"),("vinyl","비닐"),("plastic","병"))
-                     if tracks.get(key,{}).get("status")!="candidate"]
-            sys.exit("경로 미확정 · "+", ".join(missing or ["작업 반경 또는 간섭 검사 확인"]))
-        sys.exit("동작 보류. 기준점, 물체 간격과 카메라를 확인하세요.")
+        latest=data/"live-host/latest.json"
+        if latest.is_file() and latest.stat().st_mtime>=observed_after:
+            obs=json.loads(latest.read_text())
+            tracks=obs.get("tracks",{})
+            reasons=[]
+            skipped=obs.get("proposal",{}).get("skipped",{})
+            status_text={"unconfirmed":"두 영상에서 위치 불일치 또는 후보 중복",
+                         "edge_or_pad":"화면 가장자리 또는 색종이와 겹침",
+                         "needs_rim_review":"입구 윤곽 불일치"}
+            for key,label in (("paper","종이"),("vinyl","비닐"),("plastic","병")):
+                status=tracks.get(key,{}).get("status")
+                if status!="candidate":
+                    reasons.append(label+" "+status_text.get(status,"미확정"))
+                elif key in skipped:
+                    reasons.append(label+" "+str(skipped[key])[:70])
+            preview=data/"preview73/observation.json"
+            if preview.is_file() and preview.stat().st_mtime>=observed_after:
+                colors={"green":"초록","red":"빨강","blue":"파랑"}
+                hidden=json.loads(preview.read_text()).get("missing_pads",[])
+                if hidden:
+                    reasons.insert(0,"·".join(colors.get(k,k) for k in hidden)+" 색종이 가림")
+            if reasons:
+                sys.exit("시작 보류 · "+" / ".join(reasons))
+        sys.exit("경로 생성 실패 · "+next((l for l in reversed(proc.stdout.splitlines())
+                 if l.strip()),"카메라 또는 기준점 미확인")[:140])
     plan = Path(next(l[5:] for l in proc.stdout.splitlines() if l.startswith("PLAN=")))
     if (bundle/"models/checks.json").is_file():
         sys.path.extend(os.environ["PYTHONPATH"].split(os.pathsep))

@@ -29,17 +29,22 @@ def estimate(cam, pose, pixel, material, plane=(14.35,0.,0.)):
     yaw=90+math.degrees(math.atan2(target[1],target[0]))
     change=camera_point(pixel,height+10,cam)-target
     points=np.array([p[:2] for p,_ in cam.get('pairs',[])],np.float32)
-    inside=len(points)>=3 and cv2.pointPolygonTest(cv2.convexHull(points),tuple(map(float,target[:2])),False)>=0
+    margin=(cv2.pointPolygonTest(cv2.convexHull(points),tuple(map(float,target[:2])),True)
+            if len(points)>=3 else None)
+    inside=margin is not None and margin>=0
     return dict(target_px=np.round(pixel,2).tolist(),grip_px=project(grip,cam).round(2).tolist(),
                 grip_plane_px=projected.round(2).tolist(),grip_mm=grip.round(2).tolist(),
                 target_mm=target.round(2).tolist(),delta_mm=delta.round(2).tolist(),
                 lateral_mm=round(float(np.linalg.norm(delta)),2),height_effect_mm=round(math.hypot(*change[:2]),2),
-                yaw_deg=round(yaw,2),inside_calibration=bool(inside))
+                yaw_deg=round(yaw,2),inside_calibration=bool(inside),
+                calibration_margin_mm=round(margin,1) if margin is not None else None)
 
 
 def text(row):
-    zone='' if row['inside_calibration'] else ' · 보정점 외부'
-    return f"수평 차이 {row['lateral_mm']:.1f} mm · 높이 10 mm당 {row['height_effect_mm']:.1f} mm{zone}"
+    margin=row.get('calibration_margin_mm')
+    zone='' if row['inside_calibration'] else (' · 보정 영역 미확인' if margin is None
+                                             else f' · 보정 영역 밖 {abs(margin):.1f} mm')
+    return f"관절각 기반 수평 차이 {row['lateral_mm']:.1f} mm · 높이 10 mm당 {row['height_effect_mm']:.1f} mm{zone}"
 
 
 def draw(im,row):
@@ -200,3 +205,14 @@ def tip_shift(mask, silhouette, dark, radius=32):
     if best - scores.max() < .08:
         return None
     return [x0+i-x+margin, y0+j-y+margin]
+
+
+def calibration_zones(camera):
+    """Project the XY calibration support at each material's observed height."""
+    from test1_auto import project
+    points=np.float32([xyz[:2] for xyz,_ in camera.get('pairs',[])])
+    if len(points)<3:
+        return {}
+    hull=cv2.convexHull(points).reshape(-1,2)
+    return {name:[np.rint(project([*point,14.35+height],camera)).astype(int).tolist()
+                  for point in hull] for name,height in HEIGHT.items()}
