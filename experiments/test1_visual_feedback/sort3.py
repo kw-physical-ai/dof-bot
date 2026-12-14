@@ -485,7 +485,7 @@ def run_locked(mode,settings,lock):
     shift=session_shift()
     print("상부 카메라 기준점 보정(px)",shift)
     pickup_name=settings.get("pickup_bank","sorter49.npz")
-    if pickup_name not in ("sorter49.npz","pickups74.npz","pickups76.npz","pickups77.npz","pickups78.npz"):
+    if pickup_name not in ("sorter49.npz","pickups74.npz","pickups76.npz","pickups77.npz","pickups78.npz","pickups79.npz"):
         sys.exit("알 수 없는 집기 모델입니다.")
     if mode=="preview" or (issues and camera and stopped and mode in ("check","run")):
         from preview73 import capture

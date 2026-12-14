@@ -2,7 +2,7 @@
 
 분류 순서는 **종이(파랑) → 비닐(빨강) → 플라스틱(초록)**으로 고정한다. 물체가 놓인 위치에 따라 이동거리는 다시 계산한다. 경로가 막히면 순서를 바꾸지 않고 멈춘다.
 
-이 Mac에서는 ~/code/dof-bot 또는 ~/Downloads/dofbot_test1_codex에서 실행할 수 있다. 기본 모델은 [DOFBOT-73](evidence/model73/README.md)이며 이전 모델과 실행 환경도 보존한다. [실시간 제어](http://127.0.0.1:8765/live)에서 **자동실행**을 한 번 누르면 기본 자세 복귀, 사전 검사, 분류를 순서대로 진행한다. **기본자세**는 복귀만 수행한다. 실행 중 Q 또는 Esc로 정지를 요청한다. 현재 물체 위치 검출에는 pickups78을 사용한다. [왼쪽 접근 영상과 보정 결과](evidence/geometry/README.md)에서 손끝 윤곽과 수치를 확인할 수 있다.
+이 Mac에서는 ~/code/dof-bot 또는 ~/Downloads/dofbot_test1_codex에서 실행할 수 있다. 기본 모델은 [DOFBOT-73](evidence/model73/README.md)이며 이전 모델과 실행 환경도 보존한다. [실시간 제어](http://127.0.0.1:8765/live)에서 **자동실행**을 한 번 누르면 기본 자세 복귀, 사전 검사, 분류를 순서대로 진행한다. **기본자세**는 복귀만 수행한다. 실행 중 Q 또는 Esc로 정지를 요청한다. 현재 물체 위치 검출에는 pickups79를 사용한다. [왼쪽 접근 영상과 보정 결과](evidence/geometry/README.md)에서 손끝 윤곽과 수치를 확인할 수 있다.
 
 ```sh
 ./Sort3.command live    # 두 카메라와 자동실행, 기본자세
