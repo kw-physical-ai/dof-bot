@@ -616,6 +616,13 @@ def run_locked(mode,settings,lock):
         latest=data/"live-host/latest.json"
         if latest.is_file() and latest.stat().st_mtime>=observed_after:
             obs=json.loads(latest.read_text())
+            if obs.get("status")=="observation_only" and "visible_pads" in obs:
+                missing=[]
+                for key,label in (("red","빨강"),("green","초록"),("blue","파랑")):
+                    if key not in obs["visible_pads"]:
+                        issue=obs.get("pad_issues",{}).get(key,"")
+                        missing.append(label+" "+(issue if not issue.isascii() else "위치 미확인"))
+                sys.exit("상부 카메라 정렬 필요 · 색종이 기준점 부족 · "+" / ".join(missing))
             tracks=obs.get("tracks",{})
             reasons=[]
             proposal=obs.get("proposal",{})

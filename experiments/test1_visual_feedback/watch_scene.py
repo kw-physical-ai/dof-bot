@@ -217,7 +217,7 @@ def observe(args, first, second, joints, scratch, updates=None, recent=()):
                     continue
                 hit["pixel"] = np.mean(rims, axis=0).tolist()
             matched[name] = dict(hit, status="observation_only")
-        return dict(status="observation_only", tracks=matched, visible_pads=list(pads),
+        return dict(status="observation_only", tracks=matched, visible_pads=list(pads), pad_issues=pad_issues,
                     reason="Fewer than two fixed pad references, no motion plan")
     if len(pads) < 2:
         raise Stop("Fewer than two fixed pad references matched the reviewed scene")
