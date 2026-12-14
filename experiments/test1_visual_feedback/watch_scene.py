@@ -164,6 +164,14 @@ def observe(args, first, second, joints, scratch, updates=None, recent=()):
         raise Stop("Scene images must match the reviewed camera mode")
     pad_reference_path = getattr(args, "pad_reference", None)
     pad_reference = cv2.imread(str(pad_reference_path)) if pad_reference_path else reference
+    if pad_reference_path and getattr(args, "pi_host", None):
+        from live_registration import session_shift, registered_scene, registered_image
+        x=session_shift()
+        if x:
+            if not getattr(args,"pickup_bank",None):
+                raise Stop("Session calibration requires pickup bank")
+            base=registered_scene(base,x)
+            pad_reference=registered_image(pad_reference,x)
     if pad_reference is None or pad_reference.shape != reference.shape:
         raise Stop("The pad reference must match the reviewed camera mode")
     pads = {}

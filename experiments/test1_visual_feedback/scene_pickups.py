@@ -91,6 +91,12 @@ def locate(scene, bank, excluded=(), *, preview=False):
         scores[~valid[r:-r, r:-r]] = -1
         for px, py in excluded:
             cv2.circle(scores, (round(px / 2)+pad-r, round(py / 2)+pad-r), 25 + (16 if name == "paper" else 0), -1., -1)
+        if name+"_detail" in bank:
+            detail=np.maximum.reduce([cv2.matchTemplate(texture,t,cv2.TM_CCOEFF_NORMED)
+                                      for t in bank[name+"_detail"]])
+            detail[scores<0]=-1
+            if detail.max()>=.84:
+                scores=detail
         _, peak, _, (u, v) = cv2.minMaxLoc(scores)
         cv2.circle(scores, (u, v), radius // 2, -1, -1)
         result[name] = dict(pixel=[2*(u-pad)+radius, 2*(v-pad)+radius], score=round(peak, 3),

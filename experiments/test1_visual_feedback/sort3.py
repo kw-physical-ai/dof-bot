@@ -149,6 +149,7 @@ def review(event, folder, plan, release, score):
             if event.get("return_only"):
                 action = "Return only. Q to stop."
             extra = f"Contact frame {index} | Right: AFTER" if frames else score
+            extra = f"[{max(0, int(deadline-time.monotonic())+1)}s] {extra}"
             footer = np.zeros((104,1280,3),np.uint8)
             for row,s in enumerate([f"{event['t']:.1f}s   {event['material']}   {phase}   {extra}",
                                     action, "Y confirm     Q stop     A adjust at preclose     R empty, clear approach return"]):
@@ -163,7 +164,7 @@ def review(event, folder, plan, release, score):
             answer = decision(event,key,clicks,index)
             if answer:
                 return answer
-        raise TimeoutError("Review expired")
+        raise TimeoutError(f"{phase} 단계에서 50초 이내에 영상 확인 입력이 없었습니다.")
     finally:
         cv2.destroyAllWindows()
         cv2.waitKey(1)
@@ -364,6 +365,8 @@ def _supervise(stream, stage, process):
                 raise ValueError("Unexpected Pi trial")
             path = trial+"/results"
             (stage/"trial.txt").write_text(trial)
+            if os.environ.get("FIELD"):
+                (Path(os.environ["FIELD"])/".sort3.trial").write_text(trial)
             continue
         if not line.startswith("{"):
             print(line.strip())
@@ -461,8 +464,19 @@ def main():
     if mode=="stop":
         stop()
         return
-    with (Path(os.environ["FIELD"])/".sort3.lock").open("a") as lock:
-        run_locked(mode,settings,lock)
+    field=Path(os.environ["FIELD"])
+    with (field/".sort3.request").open("a") as priority:
+        try:
+            fcntl.flock(priority,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError:
+            sys.exit("이미 실행 중입니다.")
+        pointer=field/".sort3.trial"
+        pointer.unlink(missing_ok=True)
+        try:
+            with (field/".sort3.lock").open("a") as lock:
+                run_locked(mode,settings,lock)
+        finally:
+            pointer.unlink(missing_ok=True)
 
 
 def startup_issues(camera, wrist_count, joint_read, stopped):
@@ -485,10 +499,15 @@ def startup_issues(camera, wrist_count, joint_read, stopped):
 
 def run_locked(mode,settings,lock):
     field = Path(os.environ["FIELD"])
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        sys.exit("이미 실행 중입니다. 현재 창에서 확인하세요.")
+    deadline=time.monotonic()+6
+    while True:
+        try:
+            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            break
+        except BlockingIOError:
+            if time.monotonic()>deadline:
+                sys.exit("카메라 사용 중입니다.")
+            time.sleep(.12)
     data = Path(os.environ["DATA"])
     bundle = Path(os.environ["BUNDLE"])
     os.environ["PYTHONPATH"] = os.pathsep.join([str(data/settings["RELEASE"]),str(data/settings["RELEASE"]/"school_pdf")])
@@ -520,12 +539,17 @@ def run_locked(mode,settings,lock):
     reading = remote(t.pi_py(cfg,rel,"pi_tools.py read")+" 2>&1 || true").decode().strip()
     issues = startup_issues(camera, count, reading, stopped)
     print("상부",camera or "미인식","손목",count,"대","관절",reading if len(reading)<80 else "조회 실패")
+    from live_registration import session_shift, registered_image
+    os.environ["SORT3_REFERENCE_X"]=str(settings.get("reference_x",0))
+    shift=session_shift()
+    print("상부 카메라 기준점 보정(px)",shift)
+    pickup_name="pickups74.npz" if settings.get("pickup_bank")=="pickups74.npz" else "sorter49.npz"
     if mode=="preview" or (issues and camera and stopped and mode in ("check","run")):
         from preview73 import capture
         if not stopped or not camera:
             sys.exit("관찰하려면 Pi 정지 표시와 상부 카메라가 필요합니다.")
         try:
-            capture(data,bundle,remote,jpeg,count)
+            capture(data,bundle,remote,jpeg,count,pickup_name,shift)
         except (OSError, sp.SubprocessError, ValueError, cv2.error) as exc:
             sys.exit("관찰 실패. 모터 명령 없음. "+str(exc)+"\n"+"\n".join(issues))
         if mode=="preview":
@@ -556,12 +580,16 @@ def run_locked(mode,settings,lock):
         env["MODEL"] = str(bundle/"models/sorter49.npz")
         env["PAD_REFERENCE"] = str(bundle/"models/registered_board.jpg")
         print("DOFBOT-73 | 종이 → 비닐 → 페트병 | 영상 확인 후 이송")
+    if settings.get("pickup_bank")=="pickups74.npz":
+        env["MODEL"]=str(bundle/"models"/"pickups74.npz")
+        if not Path(env["MODEL"]).is_file():
+            sys.exit("추가 집기 예시 파일이 없습니다.")
     print("두 카메라에서 세 물체와 색종이를 찾고 있습니다.", flush=True)
     proc = sp.run(["bash","host_cycle.sh","wrist" if mode=="wrist" else "batch"],env=env,stdout=sp.PIPE,text=True)
     if proc.returncode and mode in ("check","run"):
         from preview73 import capture
         if not t.runner_pid(cfg) and t.ssh(cfg, "test -f /tmp/test1_paper_live.stop && echo yes || echo no")=="yes":
-            capture(data,bundle,remote,jpeg,count)
+            capture(data,bundle,remote,jpeg,count,pickup_name,shift)
     if proc.returncode and "Arm not stopped in observation pose" in proc.stdout:
         sys.exit("시작 보류. 팔이 관찰 자세와 다릅니다. 집게와 본체 고정 상태, 작업판 정렬을 현장에서 확인하세요. 자동 복귀하지 않습니다.")
     print(proc.stdout,flush=True)
@@ -572,6 +600,7 @@ def run_locked(mode,settings,lock):
         sys.path.extend(os.environ["PYTHONPATH"].split(os.pathsep))
         from rule_sort import Stop, board_offsets, check_board_offsets
         reference = cv2.imread(str(bundle/"models/registered_board.jpg"))
+        reference = registered_image(reference,shift)
         current = cv2.imread(str(plan.parent/"before.jpg"))
         if reference is None or current is None or reference.shape != current.shape:
             sys.exit("작업판 기준 영상을 확인할 수 없습니다.")
@@ -621,6 +650,13 @@ def launch(cmd, plan, process):
         success = supervise(child.stdout,plan.parent,process)
         if child.wait() or not success:
             sys.exit("3종 실행 미완료. 현장 상태와 로그를 확인하세요.")
+    except TimeoutError as exc:
+        stop()
+        try:
+            child.wait(timeout=8)
+        except sp.TimeoutExpired:
+            sys.exit(f"{exc} 정지 요청 후 Pi 작업 종료를 확인하지 못했습니다.")
+        sys.exit(f"{exc} 시험을 중단했습니다. 팔 자세를 확인한 다음 ./Sort3.command check 로 다시 검사하세요.")
     except BaseException:
         stop()
         raise

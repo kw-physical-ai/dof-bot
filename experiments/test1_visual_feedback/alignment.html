@@ -24,12 +24,12 @@ input{accent-color:#007967}input[type=range]{width:100%;margin:12px 0 17px}input
 output{font-variant-numeric:tabular-nums;color:#006b59;font-weight:600}.row button{font-size:13px}.help{font-size:13px;line-height:1.6;color:#536876;margin:13px 2px}
 @media(max-width:900px){main{grid-template-columns:1fr;margin:12px auto;gap:12px}#view{max-width:none}header{gap:8px;flex-wrap:wrap}h1{font-size:16px}.bar{padding:9px}nav button,#pause{font-size:12px;padding:7px}aside{padding:16px}.help{margin:7px 0}b.logo{font-size:14px;padding-right:8px}}
 </style></head><body>
-<header><b class="logo">DOFBOT</b><h1>상부 카메라 정렬</h1><span id="status">연결 중</span></header>
+<header><b class="logo">DOFBOT</b><h1>상부 카메라 정렬</h1><a href="/live" style="color:#006b59">두 카메라 보기</a><span id="status">연결 중</span></header>
 <main><section><figure>
 <div class="bar"><nav><button class="on" data-mode="mix">겹쳐 보기</button><button data-mode="live">현재</button><button data-mode="ref">기준</button><button data-mode="diff">차이</button></nav><button id="pause">촬영 중지</button></div>
 <div id="view"><img id="live" alt=""><img id="ref" src="/reference.jpg" alt="DOFBOT-73 기준 영상"><canvas width="640" height="480" id="marks"></canvas><div id="notice">Pi에서 첫 영상을 받는 중</div></div>
 <figcaption class="bar"><div class="key"><span><i></i>기준 중심</span><span><i class="now"></i>현재 중심</span></div><span id="clock">640 × 480</span></figcaption>
-</figure><div class="help">DOFBOT-73 작업판 기준 영상과 비교합니다. 물체 위치는 달라도 됩니다. 분류 전에는 촬영을 중지하고 3초 뒤 실행하세요.</div></section>
+</figure><div class="help">DOFBOT-73 작업판 기준 영상과 비교합니다. 물체 위치는 달라도 됩니다. 분류가 시작되면 시험 영상으로 자동 전환됩니다.</div></section>
 <aside><h2>화면 속 작업판 이동 방향</h2><div id="guide">측정 대기</div><p>상부 카메라를 조절해 하늘색 십자가를 노란 원 안으로 옮기세요.</p>
 <table><thead><tr><th>색종이</th><th>가로 (px)</th><th>세로 (px)</th><th>오차 (px)</th></tr></thead><tbody id="rows"></tbody></table>
 <p id="detail">세 색종이 모서리의 오차가 각각 4px 미만으로 10프레임 유지되면 정렬로 표시합니다.</p>

@@ -1,0 +1,24 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DOFBOT · 실시간 관찰</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0d151c;color:#f1f6fb;font:15px -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",sans-serif}
+header,footer,figcaption{display:flex;align-items:center;gap:18px;flex-wrap:wrap}header{padding:18px 3vw;border-bottom:1px solid #2c3943}b{letter-spacing:1px}h1{font-size:18px;margin:0}main{padding:3vh 2vw}section{display:grid;grid-template-columns:1fr 1fr;gap:1.5vw}figure{margin:0;background:#18242d;border-radius:12px;overflow:hidden}figcaption{padding:15px 18px;font-size:17px;font-weight:600}span{margin-left:auto;color:#f2c168;font-size:14px}.live{color:#6be2bd}a,button{background:#243643;color:#f2f6f9;padding:9px 14px;border-radius:7px;text-decoration:none;border:none;cursor:pointer;font:inherit}img{width:100%;display:block;aspect-ratio:4/3;object-fit:contain}div{position:relative}em{inset:0;position:absolute;display:grid;place-items:center;background:#101921d9;font-style:normal;font-size:16px}em:empty{display:none}footer{margin-top:16px;color:#b6c7d5;line-height:1.6}small{font-size:14px}#time{margin-left:auto;font-variant-numeric:tabular-nums}section.focus{display:block}section.focus figure{max-width:calc((100vh - 220px)*1.333);margin:auto}figure[hidden]{display:none}
+@media(max-width:800px){section{grid-template-columns:1fr;gap:14px}header{gap:10px}h1{font-size:16px}a,button{font-size:13px}}
+</style></head><body><header><b>DOFBOT</b><h1>실시간 관찰</h1><span id="mode">연결 중</span><a href="/">카메라 정렬</a><button id="full">전체 화면</button></header>
+<main><section><figure><figcaption>상부 카메라<span></span></figcaption><div><img alt=""><em>영상 수신 중</em></div></figure>
+<figure><figcaption>손목 카메라<span></span></figcaption><div><img alt=""><em>영상 수신 중</em></div></figure></section>
+<footer><small>영상을 클릭하면 확대합니다. 동작 승인은 별도 창에서 진행하세요.</small><small id="time"></small></footer></main>
+<script>
+const mode=document.querySelector('#mode'),views=[...document.querySelectorAll('figure')],sec=document.querySelector('section');
+for(const v of views)v.onclick=()=>{const focus=sec.classList.toggle('focus');views.forEach(w=>w.hidden=focus&&w!==v)};
+document.querySelector('#full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();
+function show(i,src,reason){let v=views[i],label=v.querySelector('span');label.textContent=src?'● 실시간':'대기';label.className=src?'live':'';v.querySelector('em').textContent=src?'':reason;if(src)v.querySelector('img').src='data:image/jpeg;base64,'+src}
+function wait(s){mode.textContent='영상 대기';mode.className='';show(0,null,s);show(1,null,s)}
+let last=-1,when=0;
+async function tick(){
+ try{let f=await (await fetch('/frame',{signal:AbortSignal.timeout(1700)})).json();
+ if(f.message)wait(f.message);
+ else if(f.seq!==last){last=f.seq;when=Date.now();show(0,f.jpeg);show(1,f.wrist,'손목 카메라 연결 중');mode.className='live';mode.textContent=f.trial?'시험 영상':'관찰 영상';document.querySelector('#time').textContent=new Date().toLocaleTimeString('ko-KR',{hour12:false})+' 수신'}
+ else if(Date.now()-when>1400)wait('영상 지연 중')
+ }catch{wait('연결 재시도 중')}setTimeout(tick,100)}
+tick()
+</script></body></html>

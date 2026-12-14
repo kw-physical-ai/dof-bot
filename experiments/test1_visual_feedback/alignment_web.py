@@ -67,7 +67,8 @@ def jpegs(pipe, active):
 class Feed:
     def __init__(self, field, config, reference, match):
         self.field, self.config, self.match = field, config, match
-        self.ref = cv2.imread(str(reference))
+        from live_registration import registered_image
+        self.ref = registered_image(cv2.imread(str(reference)),config.get('reference_x',0))
         self.target = pads(self.ref)
         if self.ref.shape!=(480,640,3) or set(self.target)!=set(COLORS):
             raise ValueError('Invalid board reference')
@@ -86,49 +87,23 @@ class Feed:
             return frame[1]
         return json.dumps(dict(message=self.message)).encode()
 
-    def run(self):
+    def publish(self,raw,trial):
         import numpy as np
-        while True:
-            if not self.active():
-                time.sleep(.15)
-                continue
-            try:
-                with (self.field/'.sort3.lock').open('a') as lock:
-                    fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-                    self.message='상부 카메라 연결 중'
-                    cmd=['ssh','-T','-oBatchMode=yes','-oStrictHostKeyChecking=yes',
-                         '-oConnectTimeout=4','-oServerAliveInterval=3','-oServerAliveCountMax=2',
-                         '-oHostKeyAlias='+self.config['KEY_ALIAS'],'--',self.config['PI'],
-                         'test -f /tmp/test1_paper_live.stop || exit 42; '
-                         'exec rpicam-vid -n -t 0 --width 640 --height 480 --codec mjpeg '
-                         '--framerate 10 --quality 88 --flush -o -']
-                    with subprocess.Popen(cmd,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL) as proc:
-                        stable=0
-                        try:
-                            for raw in jpegs(proc.stdout,self.active):
-                                im=cv2.imdecode(np.frombuffer(raw,np.uint8),cv2.IMREAD_COLOR)
-                                if im is None or im.shape!=self.ref.shape: continue
-                                stats=measure(self.target,pads(im),self.match(self.ref,im))
-                                stable=stable+1 if all(row['ok'] for row in stats.values()) else 0
-                                self.seq+=1
-                                payload=dict(seq=self.seq,pads=stats,stable=stable,
-                                             jpeg=base64.b64encode(raw).decode())
-                                self.frame=(time.monotonic(),json.dumps(payload).encode())
-                                self.message='영상 지연 중'
-                        finally:
-                            if proc.poll() is None:
-                                proc.terminate()
-                                try: proc.wait(timeout=1.5)
-                                except subprocess.TimeoutExpired: proc.kill()
-                    self.message='Pi 정지 표시를 확인하세요' if proc.returncode==42 else '카메라 연결 재시도 중'
-            except BlockingIOError:
-                self.message='분류 프로그램이 카메라를 사용 중입니다'
-            except (OSError,ValueError,cv2.error) as exc:
-                print(str(exc),flush=True)
-                self.message='Pi 연결 재시도 중'
-            finally:
-                self.frame=None
-            time.sleep(.8)
+        im=cv2.imdecode(np.frombuffer(raw,np.uint8),cv2.IMREAD_COLOR)
+        if im is None or im.shape!=self.ref.shape:return
+        stats=measure(self.target,pads(im),self.match(self.ref,im))
+        self.stable=self.stable+1 if all(row['ok'] for row in stats.values()) else 0
+        self.seq+=1
+        wrist=self.wrist
+        payload=dict(seq=self.seq,pads=stats,stable=self.stable,trial=trial,
+                     wrist=wrist[1] if wrist and time.monotonic()-wrist[0]<1 else None,
+                     jpeg=base64.b64encode(raw).decode())
+        self.frame=(time.monotonic(),json.dumps(payload).encode())
+        self.message='영상 지연 중'
+
+    def run(self):
+        from live_view import run
+        run(self)
 
 
 def main():
@@ -147,8 +122,10 @@ def main():
                 return
             if self.path=='/':
                 body,kind=(ROOT/'alignment.html').read_bytes(),'text/html; charset=utf-8'
+            elif self.path=='/live':
+                body,kind=(ROOT/'live.html').read_bytes(),'text/html; charset=utf-8'
             elif self.path=='/reference.jpg':
-                body,kind=ref.read_bytes(),'image/jpeg'
+                body,kind=cv2.imencode('.jpg',feed.ref,[cv2.IMWRITE_JPEG_QUALITY,97])[1].tobytes(),'image/jpeg'
             elif self.path=='/frame':
                 body,kind=feed.get(),'application/json'
             else:
@@ -166,7 +143,7 @@ def main():
     server=ThreadingHTTPServer(('127.0.0.1',PORT),Handler)
     threading.Thread(target=feed.run,daemon=True).start()
     print(URL,flush=True)
-    if '--serve' not in sys.argv: webbrowser.open(URL)
+    if '--serve' not in sys.argv: webbrowser.open(URL+('/live' if '--live' in sys.argv else ''))
     server.serve_forever()
 
 

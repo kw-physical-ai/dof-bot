@@ -34,6 +34,8 @@ def compare(reference, photos, joints):
 def inspect(settings,bundle,output,joints):
     args=Namespace(pi_bundle=settings['RELEASE'],pi_host=settings['PI'],host_key_alias=settings['KEY_ALIAS'])
     ref=cv2.imread(str(bundle/'models/registered_board.jpg'))
+    from live_registration import registered_image, session_shift
+    ref=registered_image(ref,session_shift())
     if ref is None:
         raise ValueError("Missing registered board")
     with TemporaryDirectory() as scratch:

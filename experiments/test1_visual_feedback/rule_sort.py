@@ -829,16 +829,27 @@ class RuleRunner(Runner):
     def locate_fingers(self, q, tag):
         # At this left-edge hover the forearm hides the second tip.
         # Roll only for observation, then return before computing the descent.
-        if (self.active_grasp == "vinyl" and tuple(self.active_pickup) == (116, 390)
-                and 140 <= q[0] <= 149
-                and 105 <= q[4] <= 118 and 35 <= q[5] <= 42):
-            view = [*q[:4], 145, q[5]]
-            for roll in range(q[4], 146):
+        left_paper = (self.active_grasp == "paper" and self.active_pickup[0] < 160
+                      and 130 <= q[0] <= 142 and 85 <= q[4] <= 95 and 35 <= q[5] <= 42)
+        left_vinyl = (self.active_grasp == "vinyl" and tuple(self.active_pickup) == (116, 390)
+                      and 140 <= q[0] <= 149 and 105 <= q[4] <= 118 and 35 <= q[5] <= 42)
+        if left_paper or left_vinyl:
+            roll_target = 125 if left_paper else 145
+            view = [*q[:4], roll_target, q[5]]
+            for roll in range(q[4], roll_target+1):
                 for jaw in (q[5], 65, 95):
                     if self.finger_gap([*q[:4], roll, jaw]) < 35:
                         raise Stop("Insufficient clearance for left-edge observation")
             measured = self.goto(view, min_gap=35, chunk=4, tag="observe_left_tip")
-            error = self.measure_finger_change(measured, tag)
+            try:
+                error = self.measure_finger_change(measured, tag)
+            except Stop as exc:
+                if str(exc) != "Finger position could not be verified at hover":
+                    raise
+                current=self.rig.read()
+                if max(abs(a-b) for a,b in zip(current,measured))<=2 and current[5]<=42:
+                    self.goto(q, min_gap=35, chunk=4, tag="restore_left_tip")
+                raise
             restored = self.goto(q, min_gap=35, chunk=4, tag="restore_left_tip")
             if max(abs(a - b) for a, b in zip(restored, q)) > 3:
                 raise Stop("Wrist did not return from observation")
@@ -1144,7 +1155,7 @@ def pad_component(image, color, expected):
     bands = {"red": [(0, 10), (168, 179)], "green": [(35, 85)], "blue": [(95, 135)]}
     mask = np.zeros(hsv.shape[:2], dtype=np.uint8)
     for lo, hi in bands[color]:
-        mask |= cv2.inRange(hsv, (lo, 85, 40), (hi, 255, 255))
+        mask |= cv2.inRange(hsv, (lo, 85, 100 if color=="red" else 40), (hi, 255, 255))
     mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
     _, labels, stats, centers = cv2.connectedComponentsWithStats(mask)
     label = labels[y-top, x-left]

@@ -20,7 +20,7 @@ def pads(image):
     return result
 
 
-def preview(folder,model):
+def preview(folder,model,pickup_name='sorter49.npz',shift=0):
     folder=Path(folder)
     photos=[folder/name for name in ('first.jpg','second.jpg')]
     images=[cv2.imread(str(f)) for f in photos]
@@ -28,7 +28,7 @@ def preview(folder,model):
         raise ValueError("Two overhead images required")
     im=images[-1].copy()
     colors=pads(im)
-    with np.load(model/'sorter49.npz',allow_pickle=False) as bank:
+    with np.load(model/pickup_name,allow_pickle=False) as bank:
         tracks=review(*photos,bank,excluded=tuple(colors.values()),preview=True)
     if not 40 <= tracks['plastic']['pixel'][0] < 600 or not 40 <= tracks['plastic']['pixel'][1] < 440:
         tracks['plastic']['status']='unconfirmed'
@@ -46,7 +46,8 @@ def preview(folder,model):
         cv2.drawMarker(im,(x,y),color,cv2.MARKER_CROSS,22,2)
         cv2.putText(im,key+('' if ok else '?'),(max(0,min(x-28,560)),max(y-16,18)),0,.55,color,2)
     cv2.putText(im,'PREVIEW ONLY / NO MOTION',(12,30),0,.6,(0,0,180),2)
-    reference=pads(cv2.imread(str(model/'registered_board.jpg')))
+    from live_registration import registered_image
+    reference=pads(registered_image(cv2.imread(str(model/'registered_board.jpg')),shift))
     delta={k:np.subtract(v,colors[k]).tolist() for k,v in reference.items() if k in colors}
     out=dict(motion_enabled=False,pads=colors,tracks=tracks,
              target_minus_current_px=delta,missing_pads=sorted(set(reference)-set(colors)))
@@ -56,7 +57,7 @@ def preview(folder,model):
     return out
 
 
-def capture(data,bundle,remote,decode,wrist_count=0):
+def capture(data,bundle,remote,decode,wrist_count=0,pickup_name='sorter49.npz',shift=0):
     folder=data/'preview73'
     folder.mkdir(exist_ok=True)
     for name in ('first.jpg','second.jpg'):
@@ -70,5 +71,5 @@ def capture(data,bundle,remote,decode,wrist_count=0):
         raw=remote(cmd)
         decode(raw)
         (folder/'wrist.jpg').write_bytes(raw)
-    result=preview(folder,bundle/'models')
+    result=preview(folder,bundle/'models',pickup_name,shift)
     print('관찰 전용. 주황색 ?는 미확정 후보입니다.',result,folder/'preview.jpg')
