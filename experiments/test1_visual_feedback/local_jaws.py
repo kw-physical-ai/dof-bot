@@ -190,20 +190,29 @@ def descent_interval(segment):
 
 
 def follow_clip(folder, segment, camera, current, alignment):
-    """Use the actual intervening frames for long vinyl descents."""
+    """Use the actual intervening frames for verified paper and vinyl descents."""
     from lift_motion import read_clip
     interval=descent_interval(segment)
-    if not interval or segment[0]['material']!='vinyl' or alignment.get('lateral_mm',math.inf)>6:
+    if not interval or segment[0]['material'] not in ('paper','vinyl') or alignment.get('lateral_mm',math.inf)>6:
         return None
     e=segment[-1]
-    if e['phase']!='preclose' or not 35<=e['measured'][5]<=42 or e.get('full_close_gap_mm',0)<6:
+    midway=e['phase']=='descent' and e.get('midway') and e['material']=='paper'
+    if not 35<=e['measured'][5]<=42 or e['material']!=segment[0]['material']:
+        return None
+    if not midway and (e['phase']!='preclose' or e.get('full_close_gap_mm',0)<6):
         return None
     i=max(i for i,r in enumerate(segment) if r['event']=='visual_decision' and r.get('phase')=='descent')
     start=segment[i]
     prior=next(r for r in reversed(segment[:i]) if r['event']=='visual_review')
+    goal=prior['proposed']
+    if midway:
+        route=next(r['waypoints'] for r in reversed(segment[i+1:]) if r['event']=='vertical_route')
+        if len(route)<4 or route[-1]!=goal or e['proposed']!=goal:
+            return None
+        goal=route[len(route)//2-1]
     if (start['frame']!=prior['frame'] or start.get('action')!='proceed' or
             any(r['event'] in ('contact','grip','acquire','fingers') for r in segment[i+1:])
-            or max(abs(a-b) for a,b in zip(prior['proposed'][:5],e['measured'][:5]))>3):
+            or max(abs(a-b) for a,b in zip(goal[:5],e['measured'][:5]))>3):
         return None
     root=folder/'descent'/e['frame']
     if not root.is_dir():

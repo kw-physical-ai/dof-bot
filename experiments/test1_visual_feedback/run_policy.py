@@ -95,11 +95,14 @@ def assess(events,folder,plan,prediction):
         from approach_geometry import check_alignment
         alignment=check_alignment(ref,image,plan['camera_override'],ac,e)
         local=None
-        if phase=='preclose' and name in ('paper','vinyl'):
-            from local_jaws import follow_to_close, follow_clip
+        if (phase=='preclose' or e.get('midway')) and name in ('paper','vinyl'):
+            from local_jaws import follow_clip
             clip=follow_clip(folder,segment,plan['camera_override'],image,alignment)
             if clip:
-                return passed('both vinyl jaw patches tracked through descent',texture_delta=shift,trajectory=clip)
+                return passed('both jaw patches tracked through descent',texture_delta=shift,trajectory=clip,
+                              local_tips=[dict(xy=np.rint(pt).astype(int).tolist()) for pt in clip['xy']])
+        if phase=='preclose' and name in ('paper','vinyl'):
+            from local_jaws import follow_to_close
             tracked=follow_to_close(folder,segment,plan['camera_override'],image,alignment)
             if tracked:
                 return passed('two jaw patches followed through descent with stable target',

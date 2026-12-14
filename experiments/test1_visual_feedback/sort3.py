@@ -378,7 +378,7 @@ def _supervise(stream, stage, process):
                 raise ValueError("Truncated clip")
             (folder/"frames.mjpeg").write_bytes(clip)
             (folder/"frames.jsonl").write_text("".join(json.dumps(dict(r,offset=r["offset"]-start))+"\n" for r in rows))
-        if e["phase"]=="preclose" and e.get("material")=="vinyl":
+        if (e["phase"]=="preclose" or e.get("midway")) and e.get("material") in ("paper","vinyl"):
             from local_jaws import descent_interval
             start=max((i for i,r in enumerate(events) if r["event"]=="acquire"),default=len(events))
             bounds=descent_interval(events[start:])
