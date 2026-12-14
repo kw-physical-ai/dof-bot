@@ -20,6 +20,7 @@ from grasp73 import approach_hint, combine
 
 ROOT = Path(__file__).resolve().parent
 PROMPTS = {
+    "home": "Open empty jaws, unobstructed fold and rotation, ready to stop?",
     "prestart": "All 3 targets correct, workspace clear, ready to stop?",
     "descent": "Clear to descend? Check both fingers and nearby objects.",
     "wrist_center": "Verify rim on RIGHT. Click to correct. Y confirms measurement.",
@@ -47,7 +48,9 @@ def decision(event, key, clicks, index):
     if key != ord('y'):
         return None
     result = dict(action="proceed", reason="Operator confirmed: " + PROMPTS[phase])
-    if phase == "prestart":
+    if phase == "home":
+        result.update(empty_and_clear=True)
+    elif phase == "prestart":
         result.update(work_area_clear=True)
     elif phase == "preclose" and event["material"] == "plastic":
         result.update(exterior_sides_confirmed=True)
@@ -299,6 +302,8 @@ def _supervise(stream, stage, process):
     bias_file = weights_path.with_name("bias.json")
     bias = json.loads(bias_file.read_text()) if bias_file.is_file() else None
     events, path, release, success = [], None, None, False
+    single = os.environ.get("SORT3_SINGLE")=="1" and "SORT3_REVIEW_FD" in os.environ
+    prediction = None
     lift_score = None
     for line in stream:
         if line.startswith("Pi trial: "):
@@ -318,10 +323,18 @@ def _supervise(stream, stage, process):
         with (folder/"log.jsonl").open("a") as out:
             print(line.strip(),file=out)
         kind = e["event"]
+        if kind=="stopped":
+            print("동작 중단 · "+str(e.get("reason",""))[:150],flush=True)
         if kind in ("stopped","result","transfer_complete","acquire","release_start"):
             print(line.strip(),flush=True)
         if kind == "result":
-            success = (e.get("count")==3 or (plan.get("wrist_only") and e.get("wrist_only") is True))
+            order = plan["routes"][0]["order"]
+            if order == ["home"]:
+                success = e.get("home_verified") is True
+            elif plan.get("wrist_only"):
+                success = e.get("wrist_only") is True
+            else:
+                success = e.get("count")==len(order) and e.get("placed")==order
         if kind in ("acquire", "grip") and os.environ.get("FIELD"):
             import approach_view
             field = Path(os.environ["FIELD"])
@@ -333,6 +346,7 @@ def _supervise(stream, stage, process):
                 except (OSError, ValueError, sp.SubprocessError, cv2.error) as exc:
                     print("Pickup overlay unavailable:",type(exc).__name__,flush=True)
         if kind == "acquire":
+            prediction = None
             lift_score = None
             release = None
         if kind == "release_start":
@@ -353,6 +367,14 @@ def _supervise(stream, stage, process):
             if ac and ac["material"] == e["material"] and (folder/ac["frame"]).is_file():
                 score = approach_view.describe(cv2.imread(str(folder/ac["frame"]),0),
                                                cv2.imread(str(folder/name),0),ac["pixel"],ac["material"])
+                if e["phase"]=="preclose":
+                    from close_model import advise
+                    hint = advise(weights_path.with_name("close.json"),cv2.imread(str(folder/name),0),
+                                  ac["material"],ac["pixel"],e["measured"])
+                    if hint:
+                        score += " · "+hint
+                        with (folder/"close.jsonl").open("a") as out:
+                            print(json.dumps(dict(frame=name,hint=hint),ensure_ascii=False),file=out)
                 score += " · 집게 정렬은 사진에서 확인하세요."
         if (bias and e["phase"] == "descent" and e.get("material") == "plastic"
                 and "proposed" in e):
@@ -375,6 +397,7 @@ def _supervise(stream, stage, process):
                         result = score_lift(process,folder,events)
                         flow = motion.result()
                         lift_score = display_lift(folder,result,e,flow if bias else None)
+                        prediction = dict(result,frame=name)
                         if not bias:
                             lift_score += (" | flow uncertain" if flow[1] < 8 or abs(flow[0]) < .15
                                            else f" | flow {flow[0]:+.2f}")
@@ -398,7 +421,17 @@ def _supervise(stream, stage, process):
                 raise ValueError("Truncated clip")
             (folder/"frames.mjpeg").write_bytes(clip)
             (folder/"frames.jsonl").write_text("".join(json.dumps(dict(r,offset=r["offset"]-start))+"\n" for r in rows))
-        answer = review(e,folder,plan,release,score)
+        answer = None
+        if single:
+            from run_policy import evaluate
+            from web_review import cycle_active
+            answer = evaluate(events,folder,plan,prediction)
+            if not cycle_active():
+                raise RuntimeError("웹 실행이 취소되었거나 실시간 화면 연결이 끊겼습니다.")
+            print("단계 ·", e.get("material",""), e["phase"],
+                  "자동 판정" if answer else "영상 확인 필요", flush=True)
+        if answer is None:
+            answer = review(e,folder,plan,release,score)
         response = "review-"+name+".json"
         if e["response"] != response:
             raise ValueError("Unexpected review file")
@@ -414,7 +447,7 @@ def stop():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode",choices=("check","run","stop","wrist","alignment","replay","preview"),nargs="?",default="check")
+    parser.add_argument("mode",choices=("check","run","home","pair","plastic","stop","wrist","alignment","replay","preview"),nargs="?",default="check")
     mode = parser.parse_args().mode
     config = Path(os.environ["FIELD"])/"sort3-local.json"
     settings = json.loads(config.read_text())
@@ -516,6 +549,31 @@ def run_locked(mode,settings,lock):
             return
     if issues:
         sys.exit("사전 검사 중단. 모터 명령 없음.\n" + "\n".join(issues))
+    if mode=="home":
+        import shutil
+        sys.path.extend(os.environ["PYTHONPATH"].split(os.pathsep))
+        from rule_sort import HOME
+        q = json.loads(reading)
+        if not 27<=q[5]<=42:
+            sys.exit("집게가 열려 있지 않아 기본 자세 복귀를 보류했습니다.")
+        if max(abs(a-b) for a,b in zip(q,HOME))<=3 and q[5]<=32:
+            print("기본 자세 확인")
+            return
+        if "SORT3_REVIEW_FD" not in os.environ:
+            sys.exit("웹 화면에서 기본 자세 복귀를 선택하세요.")
+        stage = Path(tempfile.mkdtemp(prefix="home-",dir=field/"trials"))
+        reference = registered_image(cv2.imread(str(bundle/"models/registered_board.jpg")),shift)
+        # The launcher fixes the transport filename. Preserve registered pixels losslessly.
+        ok, encoded = cv2.imencode(".png", reference)
+        if not ok:
+            raise ValueError("Missing board reference")
+        (stage/"before.jpg").write_bytes(encoded.tobytes())
+        plan = stage/"plan.json"
+        plan.write_text(json.dumps(dict(routes=[dict(order=["home"])],start_joints=q)))
+        shutil.copyfile(ROOT/"rule_sort.py",stage/"rule_sort.py")
+        launch([sys.executable,field/"test1.py","run","--rule-plan",plan,"--rule-release",release,
+                "--rule-limit","1","--pi-host-key-alias",os.environ["KEY_ALIAS"]],plan,None)
+        return
     if mode=="alignment":
         sys.path.extend(os.environ["PYTHONPATH"].split(os.pathsep))
         from board_alignment import inspect
@@ -545,7 +603,13 @@ def run_locked(mode,settings,lock):
         if not Path(env["MODEL"]).is_file():
             sys.exit("추가 집기 예시 파일이 없습니다.")
     print("두 카메라에서 세 물체와 색종이를 찾고 있습니다.", flush=True)
-    proc = sp.run(["bash","host_cycle.sh","wrist" if mode=="wrist" else "batch"],env=env,stdout=sp.PIPE,text=True)
+    cycle=["bash","host_cycle.sh",mode if mode in ("wrist","pair","plastic") else "batch"]
+    for attempt in range(3):
+        proc = sp.run(cycle,env=env,stdout=sp.PIPE,stderr=sp.STDOUT,text=True)
+        if not proc.returncode or attempt==2 or not any(reason in proc.stdout for reason in
+                ("Incomplete batch.", "Paper and vinyl both required", "Requested material unavailable")):
+            break
+        print("단계 · 검출점 재촬영",attempt+2,"/ 3",flush=True)
     if proc.returncode and mode in ("check","run"):
         from preview73 import capture
         if not t.runner_pid(cfg) and t.ssh(cfg, "test -f /tmp/test1_paper_live.stop && echo yes || echo no")=="yes":
@@ -554,7 +618,14 @@ def run_locked(mode,settings,lock):
         sys.exit("시작 보류. 팔이 관찰 자세와 다릅니다. 집게와 본체 고정 상태, 작업판 정렬을 현장에서 확인하세요. 자동 복귀하지 않습니다.")
     print(proc.stdout,flush=True)
     if proc.returncode:
-        sys.exit("동작 보류. 색종이 세 장, 세운 병과 종이·비닐의 간격, 두 카메라 및 위 진단을 확인하세요.")
+        if any(msg in proc.stdout for msg in ("Incomplete batch.", "Paper and vinyl both required",
+                                                "Requested material unavailable")):
+            tracks=json.loads((data/"live-host/latest.json").read_text()).get("tracks",{})
+            missing=[label+" "+str(tracks.get(key,{}).get("status","미검출"))
+                     for key,label in (("paper","종이"),("vinyl","비닐"),("plastic","병"))
+                     if tracks.get(key,{}).get("status")!="candidate"]
+            sys.exit("경로 미확정 · "+", ".join(missing or ["작업 반경 또는 간섭 검사 확인"]))
+        sys.exit("동작 보류. 기준점, 물체 간격과 카메라를 확인하세요.")
     plan = Path(next(l[5:] for l in proc.stdout.splitlines() if l.startswith("PLAN=")))
     if (bundle/"models/checks.json").is_file():
         sys.path.extend(os.environ["PYTHONPATH"].split(os.pathsep))
@@ -576,9 +647,10 @@ def run_locked(mode,settings,lock):
         from rule_sort import SORT_ORDER
         spec = json.loads(plan.read_text())
         order = spec["routes"][0]["order"]
-        if order != list(SORT_ORDER):
+        expected = {"pair":["paper","vinyl"],"plastic":["plastic"]}.get(mode,list(SORT_ORDER))
+        if order != expected:
             sys.exit("종이 → 비닐 → 플라스틱 전체 순서를 확인할 수 없어 시작을 보류합니다.")
-        print("종이 → 비닐 → 플라스틱", spec["routes"][0]["distance_mm"], "mm")
+        print("실행 순서",order)
         selected, blocked = choose_blue(spec)
         if selected is None:
             sys.exit(f"파란색 하강 경로와 병의 간섭 예상 {blocked}. 모터 명령 없음.")
@@ -594,7 +666,7 @@ def run_locked(mode,settings,lock):
     if "SORT3_REVIEW_FD" not in os.environ:
         sys.exit("웹 확인 창이 연결되지 않았습니다. ./Sort3.command live 로 실행하세요.")
     cmd = [sys.executable,field/"test1.py","run","--rule-plan",plan,
-           "--rule-release",release,"--rule-limit","1" if mode=="wrist" else "3","--pi-host-key-alias",os.environ["KEY_ALIAS"]]
+           "--rule-release",release,"--rule-limit",{"wrist":"1","plastic":"1","pair":"2"}.get(mode,"3"),"--pi-host-key-alias",os.environ["KEY_ALIAS"]]
     if mode == "wrist":
         if json.loads(plan.read_text()).get("wrist_only") is not True:
             raise ValueError("Expected wrist-only observation plan")
@@ -611,7 +683,7 @@ def launch(cmd, plan, process):
     try:
         success = supervise(child.stdout,plan.parent,process)
         if child.wait() or not success:
-            sys.exit("3종 실행 미완료. 현장 상태와 로그를 확인하세요.")
+            sys.exit(1)
     except TimeoutError as exc:
         stop()
         try:

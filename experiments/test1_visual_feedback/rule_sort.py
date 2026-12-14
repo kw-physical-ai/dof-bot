@@ -26,7 +26,7 @@ from test1_scene import destinations
 
 GRIP = {"paper": 117, "vinyl": 160, "plastic": 124}
 BOTTLE_EXTERIOR_WRIST = 65
-MOTION_REVIEWS = {"wrist_center", "prestart", "descent", "preclose", "wide_close", "lift", "carry", "before_release"}
+MOTION_REVIEWS = {"home", "wrist_center", "prestart", "descent", "preclose", "wide_close", "lift", "carry", "before_release"}
 SETTLED_MOTION_REVIEWS = {"descent", "preclose", "carry", "before_release"}
 
 
@@ -1235,6 +1235,9 @@ def confirm_placement(runner, material, saved, reference, pad, window, **context
                                 pad_px=pad, contact_window=list(window), **context)
     if review["action"] != "proceed":
         return None, None
+    if (review.get("final_coverage") is True and context.get("final_image",{}).get("verified")
+            and context["final_image"].get("covered_fraction",0)>=.35):
+        return {"basis":"after_return","camera_t":None,"frame_file":saved},None
     try:
         receipt = first_contact_receipt(reference, COLORS[material], pad, window, review,
                                         runner.out, runner.out / f"{material}_first_contact.jpg")
@@ -1766,18 +1769,77 @@ def execute(args, runner, reference, selected, spec):
             evidence = {"final_image_error": str(error)}
         receipt, resting = confirm_placement(runner, name, saved, before, pad, (start, end), final_image=evidence)
         runner.log("verify", material=name, lift=lift, after=saved, release_video="frames.mjpeg",
-                   placement_confirmed=receipt is not None, first_contact=receipt, resting_pickup=resting,
+                   placement_confirmed=receipt is not None,
+                   first_contact=receipt if receipt and receipt.get("camera_t") is not None else None,
+                   resting_pickup=resting,
                    final_image=evidence)
         if receipt is None:
             raise Stop(f"{name}: contact within the destination pad was not verified")
         finished.append(name)
         contacts[name] = receipt["camera_t"]
         runner.log("transfer_complete", material=name, contact_seconds=contacts[name],
-                   placed=list(finished), remaining_seconds=round(180 - contacts[name], 3))
+                   placed=list(finished), remaining_seconds=(round(180 - contacts[name], 3)
+                   if contacts[name] is not None else None))
     timing = {}
-    if set(contacts) == set(COLORS):
+    if set(contacts) == set(COLORS) and None not in contacts.values():
         timing = dict(first_contact_seconds=contacts, within_180_seconds=max(contacts.values()) <= 180)
     runner.log("result", placed=finished, count=len(finished), **timing)
+
+
+def home_steps(q, gap):
+    """Only recover an already open arm above the work surface, folding before yaw."""
+    if (len(q)!=6 or any(type(v) is not int for v in q)
+            or any(not 0 <= v <= 180 for v in q[:4]) or not 0 <= q[4] <= 270
+            or not 27 <= q[5] <= 42):
+        raise Stop("Open gripper and valid joint readings required for return")
+    targets, _ = checked_home_path(q, gap, minimum=60)
+    steps = []
+    for target in targets:
+        span = max(abs(a-b) for a,b in zip(q,target))
+        for point in np.linspace(q,target,math.ceil(span/5)+1)[1:]:
+            pose = np.rint(point).astype(int).tolist()
+            if not gap(pose) >= 60:
+                raise Stop("Insufficient clearance for empty return")
+            steps.append(pose)
+        q = target
+    return steps
+
+
+def supervised_home(runner, reference, initial, before, frame):
+    marker = STOP.stat().st_mtime_ns
+    offsets = board_offsets(reference,before)
+    runner.log("home_registration",offsets=offsets)
+    check_board_offsets(offsets)
+    path = home_steps(initial,runner.finger_gap)
+    runner.log("empty_home_plan",steps=len(path),measured=initial)
+    answer = runner.visual_gate("home",frame,stopped=True,measured=initial)
+    if answer.get("action")!="proceed" or answer.get("empty_and_clear") is not True:
+        raise Stop("Empty return not confirmed")
+    current = runner.rig.read()
+    if max(abs(a-b) for a,b in zip(initial,current))>2:
+        raise Stop("Return start changed")
+    path = home_steps(current,runner.finger_gap)
+    check_board_offsets(board_offsets(reference,runner.stream.fresh()[0]))
+    if not STOP.is_file() or STOP.stat().st_mtime_ns!=marker:
+        raise Stop("Stop marker changed")
+    STOP.unlink()
+    try:
+        for target in path:
+            if time.monotonic()>=runner.deadline:
+                raise Stop("Return timed out")
+            check_board_offsets(board_offsets(reference,runner.stream.fresh()[0]))
+            measured = runner.write(target,350)
+            if (max(abs(a-b) for a,b in zip(measured,target))>3
+                    or not 27<=measured[5]<=42 or not runner.finger_gap(measured)>=60):
+                raise Stop("Return feedback outside limits")
+        final = runner.rig.read()
+        if max(abs(a-b) for a,b in zip(final,HOME))>3 or final[5]>32:
+            raise Stop("Home pose not verified")
+        check_board_offsets(board_offsets(reference,runner.stream.fresh()[0]))
+        runner.log("result",home_verified=True,measured=final)
+    finally:
+        STOP.touch()
+    return 0
 
 
 def run(args):
@@ -1785,7 +1847,10 @@ def run(args):
     if not spec.get("routes") or not spec["routes"][0].get("order"):
         raise Stop("No eligible pickup in this plan")
     order = spec["routes"][0]["order"]
-    if order != fixed_order(order):
+    homing = order == ["home"]
+    if homing and (args.command!="run" or set(spec)!={"routes","start_joints"}):
+        raise Stop("Invalid return request")
+    if not homing and order != fixed_order(order):
         raise Stop("Stale plan. Recalculate in paper, vinyl, plastic order.")
     if spec.get("require_prestart_review") is True:
         if time.time() > spec["queue_expires_unix_s"]:
@@ -1824,10 +1889,12 @@ def run(args):
             raise Stop("Queued jobs are scoped to one transfer")
     wrist_folder = args.out / "wrist"
     wrist_folder.mkdir()
-    observation_goal = spec["relocation"]["pixel"] if "relocation" in spec else spec["pads"][COLORS[name]]
-    with Rig() as rig, FrameStream(args.out, reference, spec["objects"][name],
+    # Return has no source or destination. The stream still records both cameras.
+    source = [320,240] if homing else spec["objects"][name]
+    observation_goal = source if homing else spec["relocation"]["pixel"] if "relocation" in spec else spec["pads"][COLORS[name]]
+    with Rig() as rig, FrameStream(args.out, reference, source,
                                    observation_goal) as stream, FrameStream(
-                                       wrist_folder, reference, spec["objects"][name],
+                                       wrist_folder, reference, source,
                                        observation_goal, wrist=True) as wrist:
         rig.capture = stream.capture
         runner = make_runner(args, rig, write_ok=True)
@@ -1850,6 +1917,8 @@ def run(args):
             if max(abs(a-b) for a,b in zip(initial, spec["start_joints"])) > 3:
                 raise Stop(f"Start pose changed: {initial}")
             before, frame = runner.frame("preflight")
+            if homing:
+                return supervised_home(runner,reference,initial,before,frame)
             if "relocation" in spec and not same_patch(reference, before, spec["relocation"]["pixel"]):
                 raise Stop("The reviewed random destination changed")
             for name in selected:

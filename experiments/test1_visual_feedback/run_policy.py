@@ -1,0 +1,115 @@
+"""Evidence for one operator-started cycle. No servo or network access."""
+import math
+import json
+import cv2
+import numpy as np
+from approach_view import match
+
+
+def flanks(gray, pixel):
+    """Look for two opposed groups of dark pixels on the target perimeter."""
+    x,y = map(round,pixel)
+    if not 44<=x<596 or not 44<=y<436:
+        return False
+    patch = gray[y-44:y+45,x-44:x+45]
+    yy,xx = np.nonzero(patch<70)
+    z = np.c_[xx-44,yy-44]
+    radii = np.linalg.norm(z,axis=1)
+    band = z[(radii>=20)&(radii<=44)]
+    if len(band)<60 or (patch[37:52,37:52]<70).mean()>.18:
+        return False
+    for angle in np.arange(0,np.pi,np.pi/36):
+        axis = np.array([np.cos(angle),np.sin(angle)])
+        along = band@axis
+        near = np.abs(band@np.array([-axis[1],axis[0]]))<=9
+        if min((near & (along>0)).sum(),(near & (along<0)).sum())>=30:
+            return True
+    return False
+
+
+def assess(events,folder,plan,prediction):
+    e = events[-1]
+    phase, name = e['phase'], e.get('material')
+    if e.get('return_only') or e.get('retreat_requested'):
+        return None
+    def gray(file):
+        image = cv2.imread(str(file),0)
+        if image is None or image.shape!=(480,640) or image.std()<5:
+            raise ValueError('Camera unavailable')
+        return image
+    image = gray(folder/e['frame'])
+    gray(folder/'wrist'/e['frame'])
+    def passed(reason,**fields):
+        return dict(action='proceed', reason='One cycle: '+reason, **fields)
+    if phase=='home':
+        if 27<=e['measured'][5]<=42:
+            return passed('empty return selected, path checked',empty_and_clear=True)
+        return None
+    if phase=='prestart':
+        if e.get('ordered')==plan['routes'][0]['order'] and all(
+                k in plan['objects'] for k in e['ordered']):
+            return passed('start selected, paired preflight verified',work_area_clear=True)
+        return None
+    if phase=='wrist_center':
+        from wrist_center import trial_observation
+        hit=trial_observation(folder)
+        if 'center' not in hit:
+            return None
+        x,y=hit['center']
+        if not (math.isfinite(x) and math.isfinite(y)):
+            return None
+        return dict(action='proceed' if abs(x-319.5)<=10 and abs(y-239.5)<=12 else 'adjust',
+                    reason='Paired wrist measurement',frame_id=e['frame'],center=[x,y])
+    start=max(i for i,v in enumerate(events) if v['event']=='acquire')
+    ac=events[start]
+    if ac['material']!=name:
+        return None
+    segment=events[start:]
+    def latest(kind):
+        return next(v for v in reversed(segment) if v['event']==kind)
+    if phase in ('descent','preclose'):
+        ref=gray(folder/ac['frame'])
+        point=ac['pixel']
+        shift=match(ref,image,point)
+        if shift is None or math.hypot(*shift)>4:
+            return None
+        if phase=='descent':
+            if 'proposed' in e and e['measured'][5]<=42:
+                return passed('pickup stable before descent',texture_delta=shift)
+        elif name in ('paper','vinyl') and e['full_close_gap_mm']>=6 and e['measured'][5]<=42:
+            if flanks(image,np.add(point,shift)):
+                return passed('stable texture with opposing dark edges',texture_delta=shift)
+        return None
+    if phase=='lift':
+        if (prediction and prediction.get('frame')==e['frame'] and prediction.get('material')==name
+                and prediction.get('advisory')=='lift' and prediction.get('wrist_used')
+                and prediction.get('flow_tracks',0)>=8 and prediction.get('flow_score',0)>=.15
+                and e.get('jaw_resistance') and not e.get('paper_lift_evidence',{}).get('source_visible')):
+            return passed('dual camera lift and jaw resistance')
+    if phase in ('carry','before_release'):
+        grip=latest('grip')
+        q=latest('feedback')['measured']
+        if not latest('grasp_verdict')['confirmed'] or grip['commanded']-q[5]<3:
+            return None
+        if phase=='carry':
+            if max(abs(a-b) for a,b in zip(q[1:5],[150,0,0,90]))<=3:
+                return passed('raised pose with sustained jaw load',retained_after_motion=True)
+        elif latest('carry_verdict')['retained_after_motion']:
+            target=latest('fixed_placement')['holding_targets'][-1]
+            if max(abs(a-b) for a,b in zip(e['measured'][:5],target[:5]))<=3:
+                return passed('verified fixed release pose')
+    if phase=='placement':
+        outcome=e.get('final_image',{})
+        if outcome.get('verified') and outcome.get('covered_fraction',0)>=.35:
+            return passed('destination covered after release and source changed',final_coverage=True)
+    return None
+
+
+def evaluate(events,folder,plan,prediction):
+    try:
+        result=assess(events,folder,plan,prediction)
+    except (KeyError,ValueError,IndexError,TypeError,StopIteration,cv2.error,OSError):
+        result=None
+    with (folder/'cycle.jsonl').open('a') as out:
+        print(json.dumps(dict(phase=events[-1]['phase'],frame=events[-1]['frame'],result=result)),file=out)
+    return result

@@ -38,7 +38,7 @@ def main(mode):
     page=URL+('/' if mode=='align' else '/live')
     print(page,flush=True)
     webbrowser.open(page)
-    if mode not in ('run','wrist'):
+    if mode not in ('run','wrist','home','pair','plastic'):
         return
     req=Request(URL+'/control',data=json.dumps(dict(action=mode,generation=state['generation'])).encode(),
                 headers={'Content-Type':'application/json','Origin':URL,'X-Review':state['token']})

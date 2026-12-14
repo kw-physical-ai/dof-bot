@@ -25,6 +25,22 @@ class WebTests(TestCase):
         self.control=Control()
         self.control.running=True
 
+    def test_cancel_during_automatic_preflight(self):
+        import socket,threading
+        self.control.single=True
+        self.control.last_view=time.monotonic()
+        a,b=socket.socketpair()
+        with a,b:
+            thread=threading.Thread(target=self.control.exchange,args=(a,),daemon=True)
+            thread.start()
+            for cancelled,expected in [(False,b'active\n'),(True,b'stop\n')]:
+                self.control.cancelled=cancelled
+                b.sendall(b'{"cycle_check":true}\n')
+                self.assertEqual(b.recv(32),expected)
+            b.shutdown(socket.SHUT_WR)
+            thread.join(1)
+            self.assertFalse(thread.is_alive())
+
     def prompt(self,phase='prestart',**fields):
         event=dict(frame='view.jpg',material='plastic',phase=phase,**fields)
         p=Pending(dict(event=event,folder=self.path,release=1,expires=time.monotonic()+50,

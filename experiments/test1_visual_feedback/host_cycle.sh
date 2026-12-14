@@ -24,7 +24,7 @@ case "${1:-observe}" in
     bash "$0" observe
     python3 field_model.py "$MODEL" --scene "$DATA/live-host/latest.json"
     ;;
-  observe|remaining|wrist|neck|plastic|vinyl|paper|batch)
+  observe|remaining|wrist|neck|plastic|vinyl|paper|pair|batch)
     if [[ "$1" == remaining ]]; then
       : "${PAD_REFERENCE:?set PAD_REFERENCE to the initial empty-pad view}"
       [[ $# -ge 2 ]] || exit 2

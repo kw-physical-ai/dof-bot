@@ -160,6 +160,7 @@ def main():
             elif self.path=='/reference.jpg':
                 body,kind=cv2.imencode('.jpg',feed.ref,[cv2.IMWRITE_JPEG_QUALITY,97])[1].tobytes(),'image/jpeg'
             elif self.path=='/frame':
+                control.last_view=time.monotonic()
                 body,kind=feed.get(),'application/json'
             else:
                 self.send_error(404)

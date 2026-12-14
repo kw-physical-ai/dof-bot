@@ -13,11 +13,20 @@ ROOT=Path(__file__).resolve().parent
 TTL=50
 
 
+def cycle_active():
+    """Check the initiating web session again after preflight and model inference."""
+    with socket.socket(fileno=os.dup(int(os.environ["SORT3_REVIEW_FD"]))) as peer:
+        peer.settimeout(2)
+        peer.sendall(b'{"cycle_check":true}\n')
+        with peer.makefile('rb') as stream:
+            return stream.readline(32)==b'active\n'
+
+
 def ask(event, folder, plan, release, score, clicks):
     from sort3 import decision
     stop_at=time.monotonic()+TTL
     packet=dict(event=event,folder=str(folder.resolve()),release=release,score=score,
-                clicks=clicks,targets={k:plan["objects"][k] for k in plan["routes"][0]["order"]},
+                clicks=clicks,targets={k:plan["objects"][k] for k in plan["routes"][0]["order"] if k!="home"},
                 expires=stop_at,wrist_only=bool(plan.get("wrist_only")))
     with socket.socket(fileno=os.dup(int(os.environ["SORT3_REVIEW_FD"]))) as peer:
         peer.settimeout(TTL)
@@ -100,6 +109,8 @@ class Control:
         self.cancelled=False
         self.stopping=False
         self.message='실행 대기'
+        self.last_view=0.
+        self.single=False
         self.token=secrets.token_urlsafe(32)
         self.generation=secrets.token_hex(12)
 
@@ -135,14 +146,18 @@ class Control:
                     threading.Thread(target=self.stop,daemon=True).start()
                 return
             if self.stopping:raise ValueError('정지 요청 처리 중')
-            if a in ('check','run','wrist'):
+            if a in ('check','run','wrist','home','pair','plastic'):
                 if self.running or self.pending or self.generation!=body.get('generation'):
                     raise ValueError('현재 작업을 확인하세요.')
+                single=body.get("single") is True and a in ("pair","plastic","run","home")
+                if single and time.monotonic()-self.last_view>3:
+                    raise ValueError('실시간 화면을 다시 연결하세요.')
+                self.single=single
                 self.running=True
                 self.generation=secrets.token_hex(12)
                 self.cancelled=False
                 self.message='두 카메라와 경로 검사 중'
-                threading.Thread(target=self.run,args=(a,),daemon=True).start()
+                threading.Thread(target=self.run,args=(a,single),daemon=True).start()
             elif self.pending and self.running and not self.cancelled:
                 self.pending.respond(body)
                 self.message='응답 전달 중'
@@ -161,7 +176,14 @@ class Control:
     def exchange(self,peer):
         with peer.makefile('rb') as stream:
             for line in stream:
-                p=Pending(json.loads(line))
+                packet=json.loads(line)
+                if packet.get("cycle_check") is True:
+                    with self.lock:
+                        ok=(self.running and self.single and not self.cancelled and not self.stopping
+                            and time.monotonic()-self.last_view<=3)
+                        peer.sendall(b'active\n' if ok else b'stop\n')
+                    continue
+                p=Pending(packet)
                 with self.lock:
                     if self.cancelled:return
                     self.pending=p
@@ -174,14 +196,14 @@ class Control:
                     peer.sendall(json.dumps(p.answer).encode()+b'\n')
                     self.message='다음 동작 확인 중'
 
-    def run(self,mode):
+    def run(self,mode,single=False):
         result='실행 실패 · Pi와 관절 상태를 확인하세요.'
         try:
             parent,child=socket.socketpair()
             with parent,child:
                 fd=child.fileno()
                 proc=subprocess.Popen([sys.executable,'-u','sort3.py',mode],cwd=ROOT,
-                    env=dict(os.environ,SORT3_REVIEW_FD=str(fd)),pass_fds=(fd,),
+                    env=dict(os.environ,SORT3_REVIEW_FD=str(fd),SORT3_SINGLE=str(int(single))),pass_fds=(fd,),
                     stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
                 child.close()
                 def relay():
@@ -191,12 +213,15 @@ class Control:
                 thread.start()
                 for line in proc.stdout:
                     print(line.rstrip(),flush=True)
-                    if line.strip() and not line.startswith(('{','Traceback','  ','PLAN=')):
+                    if line.startswith("단계 ·"):
+                        with self.lock:
+                            if not self.cancelled and not self.pending:self.message=line.strip()
+                    if line.strip() and not line.startswith(('{','Traceback','  ','PLAN=','Pi 정지 표시 확인.')):
                         result=line.strip()[:190]
                 code=proc.wait()
                 thread.join(2)
                 if not code:
-                    result={'check':'3종 사전 검사 통과 · 모터 동작 없음','run':'3종 이송 완료','wrist':'병 입구 관찰 완료'}[mode]
+                    result={'home':'기본 자세 확인 완료','pair':'종이·비닐 이송 완료','plastic':'페트병 이송 완료','check':'3종 사전 검사 통과 · 모터 동작 없음','run':'3종 이송 완료','wrist':'병 입구 관찰 완료'}[mode]
         finally:
             with self.lock:
                 self.running=False

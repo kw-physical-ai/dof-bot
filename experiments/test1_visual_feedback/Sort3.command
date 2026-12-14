@@ -8,6 +8,6 @@ cd "$(dirname "$0")"
 : "${BUNDLE:=$DATA/research/build/DOFBOT-73}"
 export FIELD DATA BUNDLE
 case "${1:-run}" in
-  live|align|run|wrist) exec python3 -u web_start.py "${1:-run}" ;;
+  live|align|run|wrist|home|pair|plastic) exec python3 -u web_start.py "${1:-run}" ;;
   *) exec python3 -u sort3.py "$1" ;;
 esac

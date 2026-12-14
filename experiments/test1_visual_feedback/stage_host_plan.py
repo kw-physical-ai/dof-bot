@@ -19,7 +19,11 @@ def stage(source, dest, material=None, wrist_only=False, neck_fit=False, allow_p
     routes = plan["routes"]
     if not routes:
         raise ValueError("No eligible route")
-    if material:
+    if material == "pair":
+        if not {"paper","vinyl"}.issubset(routes[0]["order"]):
+            raise ValueError("Paper and vinyl both required")
+        plan["routes"] = [{"order":["paper","vinyl"]}]
+    elif material:
         if material not in routes[0]["order"]:
             raise ValueError("Requested material unavailable")
         plan["routes"] = [{"order": [material]}]
@@ -69,7 +73,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("dest", type=Path)
-    parser.add_argument("--material", choices=("plastic", "paper", "vinyl"))
+    parser.add_argument("--material", choices=("pair","plastic", "paper", "vinyl"))
     parser.add_argument("--wrist-only", action="store_true")
     parser.add_argument("--neck-fit", action="store_true")
     parser.add_argument("--allow-partial", action="store_true")

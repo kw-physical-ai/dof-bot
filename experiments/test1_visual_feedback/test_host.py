@@ -111,6 +111,9 @@ class PartialBatchTests(unittest.TestCase):
             manifest.write_text(json.dumps(scene))
             with self.assertRaises(ValueError):
                 stage(source, source/"blocked")
+            stage(source,source/"pair",material="pair")
+            self.assertEqual(json.loads((source/"pair"/"plan.json").read_text())["routes"][0]["order"],
+                             ["paper","vinyl"])
             spec["skipped"]["plastic"] = "left_rim_hidden_fingertip"
             manifest.write_text(json.dumps(scene))
             stage(source,source/"partial")
