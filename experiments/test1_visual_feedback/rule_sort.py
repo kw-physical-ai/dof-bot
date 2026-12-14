@@ -837,6 +837,7 @@ class RuleRunner(Runner):
         from test1_metric_plan import reject_contact_pose
         origin = self.arm.measure(q)["gripping_point_mm"]
         candidates = []
+        trimmed = self.paper_reach_trim(origin[:2])
         for rise in range(4):
             for bend in (0,1,-1,2,-2,3,4,5,6):
                 candidate = list(q)
@@ -859,7 +860,10 @@ class RuleRunner(Runner):
                     continue
                 if self.finger_gap([*lagged[:5],175])<6 or self.finger_gap([*candidate[:5],175])<10:
                     continue
-                candidates.append((dz+shift+abs(bend)*.25,candidate,lagged))
+                score = dz+shift+abs(bend)*.25
+                if trimmed:
+                    score = self.finger_gap([*candidate[:5],175]) + .35*shift + .1*abs(bend)
+                candidates.append((score,candidate,lagged))
         for _,candidate,lagged in sorted(candidates):
             if (all(self.finger_gap([*candidate[:5],j])>=10 for j in range(q[5],176))
                     and all(self.finger_gap([*lagged[:5],j])>=6 for j in range(q[5],176))):
@@ -973,6 +977,9 @@ class RuleRunner(Runner):
             raise Stop("Finger correction exceeded the rule trial limit")
         return error
 
+    def paper_reach_trim(self, xy):
+        return getattr(self,"sort3_model","73")=="57" and math.dist(xy,[141.,-100.])<=35
+
     def target_xyz(self, name, pixel, offset):
         from test1_auto import GRASP_TRIM_MM, OBJECT_PIXEL_HEIGHT
 
@@ -980,6 +987,8 @@ class RuleRunner(Runner):
         xy = camera_point(pixel, NOMINAL_PLANE + height, self.cam)[:2]
         for _ in range(3):
             xy = camera_point(pixel, self.canvas(xy) + height, self.cam)[:2] - offset
+        if name=="paper" and self.paper_reach_trim(xy):
+            xy = xy + 5.0 * xy / np.linalg.norm(xy)
         above = self.grasp_height(name)
         return np.array([*xy, self.canvas(xy) + above + GRASP_TRIM_MM]), REF_DEPTH[name], GRIP[name], above
 
@@ -1958,7 +1967,14 @@ def supervised_home(runner, reference, initial, before, frame):
     offsets = board_offsets(reference,before)
     runner.log("home_registration",offsets=offsets)
     check_board_offsets(offsets)
-    lift,path = open_return_plan(runner,initial)
+    reopen = 173<=initial[5]<=177
+    def planned(q):
+        if reopen:
+            if min(runner.finger_gap([*q[:5],j]) for j in range(30,q[5]+1))<18:
+                raise Stop("Insufficient clearance to reopen")
+            q=[*q[:5],30]
+        return open_return_plan(runner,q)
+    lift,path = planned(initial)
     runner.log("empty_home_plan",steps=len(lift)+len(path),vertical_steps=lift,measured=initial)
     answer = runner.visual_gate("home",frame,stopped=True,measured=initial)
     if answer.get("action")!="proceed" or answer.get("empty_and_clear") is not True:
@@ -1966,12 +1982,19 @@ def supervised_home(runner, reference, initial, before, frame):
     current = runner.rig.read()
     if max(abs(a-b) for a,b in zip(initial,current))>2:
         raise Stop("Return start changed")
-    lift,path = open_return_plan(runner,current)
+    lift,path = planned(current)
     check_board_offsets(board_offsets(reference,runner.stream.fresh()[0]))
     if not STOP.is_file() or STOP.stat().st_mtime_ns!=marker:
         raise Stop("Stop marker changed")
     STOP.unlink()
     try:
+        if reopen:
+            target=[*current[:5],30]
+            current=runner.write(target,950)
+            if not 27<=current[5]<=33 or max(abs(a-b) for a,b in zip(current,target))>3:
+                raise Stop("Reopening feedback mismatch")
+            runner.log("empty_reopened",measured=current)
+            lift,path=open_return_plan(runner,current)
         origin = runner.arm.measure(current)["gripping_point_mm"]
         for target in lift:
             if time.monotonic()>=runner.deadline:

@@ -529,7 +529,7 @@ def run_locked(mode,settings,lock):
     shift=session_shift()
     print("상부 카메라 기준점 보정(px)",shift)
     pickup_name=settings.get("pickup_bank","sorter49.npz")
-    if pickup_name not in ("sorter49.npz","pickups74.npz","pickups76.npz","pickups77.npz","pickups78.npz","pickups79.npz","pickups80.npz","pickups81.npz"):
+    if pickup_name not in ("sorter49.npz","pickups74.npz","pickups76.npz","pickups77.npz","pickups78.npz","pickups79.npz","pickups80.npz","pickups81.npz","pickups82.npz"):
         sys.exit("알 수 없는 집기 모델입니다.")
     if mode=="preview" or (issues and camera and stopped and mode in ("check","run")):
         from preview73 import capture
@@ -548,8 +548,8 @@ def run_locked(mode,settings,lock):
         sys.path.extend(os.environ["PYTHONPATH"].split(os.pathsep))
         from rule_sort import HOME
         q = json.loads(reading)
-        if not 27<=q[5]<=42:
-            sys.exit("집게가 열려 있지 않아 기본 자세 복귀를 보류했습니다.")
+        if not (27<=q[5]<=42 or 173<=q[5]<=177):
+            sys.exit("집게에 물체가 남아 있는지 확인할 수 없습니다.")
         if max(abs(a-b) for a,b in zip(q,HOME))<=3 and q[5]<=32:
             print("기본 자세 확인")
             return

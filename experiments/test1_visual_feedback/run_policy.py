@@ -44,6 +44,31 @@ def exterior_neck(ref, image, pixel, tips):
     return bool(unit[0]@unit[1] <= -.9 and flanks(image,now))
 
 
+def empty_after_miss(folder, e, gray):
+    import time
+    log=max(folder.parents[1].glob('host-*/results/log.jsonl'),key=lambda f:f.stat().st_mtime,default=None)
+    if not log or time.time()-log.stat().st_mtime>900:
+        return False
+    rows=[json.loads(line) for line in log.read_text().splitlines()]
+    last=lambda name:next(r for r in reversed(rows) if r['event']==name)
+    grip,move=last('grip'),last('moved')
+    pred=json.loads((log.parent/'predictions.jsonl').read_text().splitlines()[-1])
+    if not (rows[-1]['event']=='stopped' and rows[-1]['reason']==grip['material']+': stopped at lift review'
+            and move['tag']==grip['material']+'_lift' and last('feedback')['measured']==move['measured']
+            and max(abs(a-b) for a,b in zip(e['measured'],move['measured']))<=2
+            and grip['resisted'] is False and grip['commanded']==175 and grip['measured'][5]>=173
+            and pred['frame']==last('grasp_verdict')['frame'] and pred['wrist_used']
+            and pred['verdict']=='miss' and pred['shared_score']<0 and pred['score']<0
+            and pred['flow_tracks']>=8 and pred['flow_score']<=-.15):
+        return False
+    for camera in ('','wrist'):
+        a=gray(log.parent/camera/pred['frame'])
+        b=gray(folder/camera/e['frame'])
+        if cv2.matchTemplate(a,b,cv2.TM_CCOEFF_NORMED)[0,0]<.90:
+            return False
+    return True
+
+
 def assess(events,folder,plan,prediction):
     e = events[-1]
     phase, name = e['phase'], e.get('material')
@@ -61,7 +86,9 @@ def assess(events,folder,plan,prediction):
     if phase=='home':
         if (plan['routes'][0]['order']==['home'] and len(plan['start_joints'])==len(e['measured'])==6
                 and max(abs(a-b) for a,b in zip(plan['start_joints'][:5],e['measured'][:5]))<=2
-                and 27<=plan['start_joints'][5]==e['measured'][5]<=42):
+                and (27<=plan['start_joints'][5]<=42 and 27<=e['measured'][5]<=42
+                     or 173<=plan['start_joints'][5]<=177 and 173<=e['measured'][5]<=177
+                     and empty_after_miss(folder,e,gray))):
             return passed('empty return selected, path checked',empty_and_clear=True)
         return None
     if phase=='prestart':
