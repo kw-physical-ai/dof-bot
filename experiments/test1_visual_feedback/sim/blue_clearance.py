@@ -6,7 +6,7 @@ from sim.camera_layout import links
 
 
 def blue_interference(plan):
-    rim = plan["objects"].get("plastic")
+    rim = plan["objects"].get("plastic",plan.get("pet_obstacle"))
     if rim is None or "paper" not in plan["routes"][0]["order"]:
         return None
     # Field estimates in mm. The full-radius cylinder overestimates the neck.
@@ -15,11 +15,12 @@ def blue_interference(plan):
     arm = auto.JawClampedArm()
     end = placement_poses("paper", GRIP["paper"], blue_right=plan.get("blue_right") is True)[0]
     start = [end[0], *HOME[1:5], end[5]]
+    radius=40 if "pet_obstacle" in plan else 26
     for pose in np.linspace(start, end, 130):
         for name, mesh in links(arm, pose):
             for axis in axes:
                 band = mesh[(mesh[:, 2] >= 14.35) & (mesh[:, 2] <= axis[2])]
-                if len(band) and np.any(np.sum((band[:, :2] - axis[:2])**2, axis=1) <= 26**2):
+                if len(band) and np.any(np.sum((band[:, :2] - axis[:2])**2, axis=1) <= radius**2):
                     return name
     return None
 

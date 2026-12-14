@@ -27,6 +27,12 @@ def stage(source, dest, material=None, wrist_only=False, neck_fit=False, allow_p
         if material not in routes[0]["order"]:
             raise ValueError("Requested material unavailable")
         plan["routes"] = [{"order": [material]}]
+    elif allow_partial and 0<len(routes[0]["order"])<3:
+        if "paper" in routes[0]["order"] and "plastic" not in plan["objects"]:
+            pet=result["tracks"].get("plastic",{})
+            if pet.get("status")=="needs_rim_review":
+                plan["pet_obstacle"]=pet["pixel"]
+        print("부분 경로",routes[0]["order"])
     elif set(routes[0]["order"]) != {"plastic", "paper", "vinyl"}:
         reason = plan.get("skipped", {}).get("plastic")
         permitted = reason == "left_rim_hidden_fingertip" or (

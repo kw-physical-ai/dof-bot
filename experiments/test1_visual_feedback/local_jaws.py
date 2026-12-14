@@ -193,8 +193,21 @@ def follow_clip(folder, segment, camera, current, alignment):
     """Use the actual intervening frames for verified paper and vinyl descents."""
     from lift_motion import read_clip
     interval=descent_interval(segment)
-    if not interval or segment[0]['material'] not in ('paper','vinyl') or alignment.get('lateral_mm',math.inf)>6:
+    if not interval or segment[0]['material'] not in ('paper','vinyl'):
         return None
+    lateral=alignment.get('lateral_mm',math.inf)
+    if not math.isfinite(lateral) or lateral>8:
+        return None
+    if lateral>6:
+        # Compare the measured grip with the planned radial trim as well as the raw pickup.
+        planned=next((r['target_xyz'][:2] for r in reversed(segment) if r['event']=='grasp_height'),None)
+        if segment[0]['material']!='paper' or not planned:
+            return None
+        target=np.asarray(alignment['target_mm'][:2])
+        radial=target/max(1.,np.linalg.norm(target))
+        if (math.dist(planned,target+5*radial)>1.5
+                or math.dist(planned,alignment['grip_mm'][:2])>6):
+            return None
     e=segment[-1]
     midway=e['phase']=='descent' and e.get('midway') and e['material']=='paper'
     if not 35<=e['measured'][5]<=42 or e['material']!=segment[0]['material']:

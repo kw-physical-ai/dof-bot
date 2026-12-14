@@ -1967,10 +1967,13 @@ def supervised_home(runner, reference, initial, before, frame):
     offsets = board_offsets(reference,before)
     runner.log("home_registration",offsets=offsets)
     check_board_offsets(offsets)
-    reopen = 173<=initial[5]<=177
+    wide = 14<=initial[5]<27 and initial[1]>=150
+    reopen = wide or 173<=initial[5]<=177
     def planned(q):
         if reopen:
-            if min(runner.finger_gap([*q[:5],j]) for j in range(30,q[5]+1))<18:
+            if wide and (q[1]<150 or not 14<=q[5]<27 or runner.finger_gap([*q[:5],30])<100):
+                raise Stop("Wide jaw normalization requires elevated pose")
+            if not wide and min(runner.finger_gap([*q[:5],j]) for j in range(30,q[5]+1))<18:
                 raise Stop("Insufficient clearance to reopen")
             q=[*q[:5],30]
         return open_return_plan(runner,q)

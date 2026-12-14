@@ -519,9 +519,13 @@ def run_locked(mode,settings,lock):
     if t.runner_pid(cfg):
         sys.exit("Pi에서 이미 작업 중입니다. 중복 실행을 중단합니다.")
     stopped = t.ssh(cfg, "test -f /tmp/test1_paper_live.stop && echo yes || echo no") == "yes"
-    camera = remote("rpicam-hello --list-cameras 2>&1 | grep -m1 -E '^[0-9]+ *:' || true").decode().strip()
-    count = int(remote("find /dev/v4l/by-id -name '*Sonix*video-index0' 2>/dev/null | wc -l"))
-    reading = remote(t.pi_py(cfg,rel,"pi_tools.py read")+" 2>&1 || true").decode().strip()
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(3) as pool:
+        cam=pool.submit(remote,"rpicam-hello --list-cameras 2>&1 | grep -m1 -E '^[0-9]+ *:' || true")
+        devices=pool.submit(remote,"find /dev/v4l/by-id -name '*Sonix*video-index0' 2>/dev/null | wc -l")
+        reading=remote(t.pi_py(cfg,rel,"pi_tools.py read")+" 2>&1 || true").decode().strip()
+        camera=cam.result().decode().strip()
+        count=int(devices.result())
     issues = startup_issues(camera, count, reading, stopped)
     print("상부",camera or "미인식","손목",count,"대","관절",reading if len(reading)<80 else "조회 실패")
     from live_registration import session_shift, registered_image
@@ -529,7 +533,7 @@ def run_locked(mode,settings,lock):
     shift=session_shift()
     print("상부 카메라 기준점 보정(px)",shift)
     pickup_name=settings.get("pickup_bank","sorter49.npz")
-    if pickup_name not in ("sorter49.npz","pickups74.npz","pickups76.npz","pickups77.npz","pickups78.npz","pickups79.npz","pickups80.npz","pickups81.npz","pickups82.npz"):
+    if pickup_name not in ("sorter49.npz","pickups74.npz","pickups76.npz","pickups77.npz","pickups78.npz","pickups79.npz","pickups80.npz","pickups81.npz","pickups82.npz","pickups83.npz","pickups84.npz","pickups85.npz"):
         sys.exit("알 수 없는 집기 모델입니다.")
     if mode=="preview" or (issues and camera and stopped and mode in ("check","run")):
         from preview73 import capture
@@ -548,7 +552,7 @@ def run_locked(mode,settings,lock):
         sys.path.extend(os.environ["PYTHONPATH"].split(os.pathsep))
         from rule_sort import HOME
         q = json.loads(reading)
-        if not (27<=q[5]<=42 or 173<=q[5]<=177):
+        if not ((14<=q[5]<27 and q[1]>=150) or 27<=q[5]<=42 or 173<=q[5]<=177):
             sys.exit("집게에 물체가 남아 있는지 확인할 수 없습니다.")
         if max(abs(a-b) for a,b in zip(q,HOME))<=3 and q[5]<=32:
             print("기본 자세 확인")
@@ -597,15 +601,19 @@ def run_locked(mode,settings,lock):
         if not Path(env["MODEL"]).is_file():
             sys.exit("추가 집기 예시 파일이 없습니다.")
     print("두 카메라에서 세 물체와 색종이를 찾고 있습니다.", flush=True)
+    if mode in ("check","run"):
+        env["ALLOW_PARTIAL"]="1"
     observed_after=time.time()
     cycle=["bash","host_cycle.sh",mode if mode in ("wrist","pair","plastic") else "batch"]
-    for attempt in range(3):
+    for attempt in range(2):
         proc = sp.run(cycle,env=env,stdout=sp.PIPE,stderr=sp.STDOUT,text=True)
-        if not proc.returncode or attempt==2 or not any(reason in proc.stdout for reason in
+        if not proc.returncode or attempt==1 or not any(reason in proc.stdout for reason in
                 ("Incomplete batch.", "Paper and vinyl both required", "Requested material unavailable")):
             break
-        print("단계 · 검출점 재촬영",attempt+2,"/ 3",flush=True)
-    if proc.returncode and mode in ("check","run"):
+        print("단계 · 검출점 재촬영",attempt+2,"/ 2",flush=True)
+    latest_obs=data/"live-host/latest.json"
+    captured=latest_obs.is_file() and latest_obs.stat().st_mtime>=observed_after
+    if proc.returncode and not captured and mode in ("check","run"):
         from preview73 import capture
         if not t.runner_pid(cfg) and t.ssh(cfg, "test -f /tmp/test1_paper_live.stop && echo yes || echo no")=="yes":
             capture(data,bundle,remote,jpeg,count,pickup_name,shift)
@@ -677,6 +685,8 @@ def run_locked(mode,settings,lock):
             sys.exit("선택한 모델과 경로의 모델 번호가 다릅니다.")
         order = spec["routes"][0]["order"]
         expected = {"pair":["paper","vinyl"],"plastic":["plastic"]}.get(mode,list(SORT_ORDER))
+        if mode in ("check","run") and order and order==[m for m in expected if m in order]:
+            expected=order
         if order != expected:
             sys.exit("종이 → 비닐 → 플라스틱 전체 순서를 확인할 수 없어 시작을 보류합니다.")
         print("실행 순서",order)
@@ -695,7 +705,7 @@ def run_locked(mode,settings,lock):
     if "SORT3_REVIEW_FD" not in os.environ:
         sys.exit("실행 화면이 연결되지 않았습니다. ./Sort3.command live 로 실행하세요.")
     cmd = [sys.executable,field/"test1.py","run","--rule-plan",plan,
-           "--rule-release",release,"--rule-limit",{"wrist":"1","plastic":"1","pair":"2"}.get(mode,"3"),"--pi-host-key-alias",os.environ["KEY_ALIAS"]]
+           "--rule-release",release,"--rule-limit",str(len(order)) if mode!="wrist" else "1","--pi-host-key-alias",os.environ["KEY_ALIAS"]]
     if mode == "wrist":
         if json.loads(plan.read_text()).get("wrist_only") is not True:
             raise ValueError("Expected wrist-only observation plan")
@@ -705,6 +715,9 @@ def run_locked(mode,settings,lock):
         if response(process) != "ready":
             raise RuntimeError("Model failed to initialize")
         launch(cmd, plan, process)
+        if mode=="run" and len(order)<3:
+            labels={"paper":"종이","vinyl":"비닐","plastic":"페트병"}
+            sys.exit("부분 이송 완료 · "+" → ".join(labels[m] for m in order)+" · 미처리 "+", ".join(labels[m] for m in SORT_ORDER if m not in order))
 
 
 def launch(cmd, plan, process):

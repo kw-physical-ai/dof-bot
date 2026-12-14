@@ -95,7 +95,13 @@ def locate(scene, bank, excluded=(), *, preview=False):
             detail=np.maximum.reduce([cv2.matchTemplate(texture,t,cv2.TM_CCOEFF_NORMED)
                                       for t in bank[name+"_detail"]])
             detail[scores<0]=-1
-            if detail.max()>=.84:
+            peak=float(detail.max())
+            unique=False
+            if name=="paper" and .76<=peak<.84:
+                alternate=detail.copy()
+                cv2.circle(alternate,cv2.minMaxLoc(detail)[3],r,-1.,-1)
+                unique=peak-float(alternate.max())>=.22
+            if peak>=.84 or unique:
                 scores=detail
         _, peak, _, (u, v) = cv2.minMaxLoc(scores)
         cv2.circle(scores, (u, v), radius // 2, -1, -1)
@@ -113,7 +119,10 @@ def rim_center(gray, pixel):
     fits = [_fit_rim(cv2.createCLAHE(clipLimit=c, tileGridSize=(8, 8)).apply(gray), pixel)
             for c in (1.5, 2.0)]
     if None in fits or np.linalg.norm(np.subtract(*fits)) > 2:
-        return None
+        fits = [_fit_rim(cv2.createCLAHE(clipLimit=c, tileGridSize=(8,8)).apply(gray),pixel)
+                for c in (3.,4.)]
+        if None in fits or np.linalg.norm(np.subtract(*fits)) > 2:
+            return None
     return np.rint(np.mean(fits, axis=0)).astype(int).tolist()
 
 

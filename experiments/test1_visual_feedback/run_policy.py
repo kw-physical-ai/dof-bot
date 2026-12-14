@@ -87,6 +87,9 @@ def assess(events,folder,plan,prediction):
         if (plan['routes'][0]['order']==['home'] and len(plan['start_joints'])==len(e['measured'])==6
                 and max(abs(a-b) for a,b in zip(plan['start_joints'][:5],e['measured'][:5]))<=2
                 and (27<=plan['start_joints'][5]<=42 and 27<=e['measured'][5]<=42
+                     or plan['start_joints'][1]>=150 and e['measured'][1]>=150
+                     and 14<=plan['start_joints'][5]<27 and 14<=e['measured'][5]<27
+                     and abs(plan['start_joints'][5]-e['measured'][5])<=2
                      or 173<=plan['start_joints'][5]<=177 and 173<=e['measured'][5]<=177
                      and empty_after_miss(folder,e,gray))):
             return passed('empty return selected, path checked',empty_and_clear=True)
