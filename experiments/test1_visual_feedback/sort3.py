@@ -367,7 +367,7 @@ def _supervise(stream, stage, process):
             outside = margin is not None and margin < 0
             reason = f"{material} {label} 자동 판정 불충분".strip()
             if outside:
-                reason = f"{material} · 보정 범위 밖 {abs(margin):.1f} mm · 기본자세 복귀 후 표시선 확인"
+                reason = f"{material} · 보정 범위 밖 {abs(margin):.1f} mm · 두 손끝 위치를 독립적으로 확인할 수 없음"
             attempt = e.get("capture_attempt",3)
             if (phase in ("descent","preclose") and material and info and not outside
                     and not info.get("aligned") and attempt in (1,2)
