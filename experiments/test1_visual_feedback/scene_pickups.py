@@ -48,8 +48,28 @@ def train(folders):
     return {name: np.stack(templates) for name, templates in bank.items()}
 
 
-def locate(scene, bank, excluded=()):
+def board_support(gray):
+    # Select the large connected light work surface, filling holes from objects.
+    light = (gray > 135).astype(np.uint8)
+    light = cv2.morphologyEx(light, cv2.MORPH_OPEN, np.ones((7,7), np.uint8))
+    contours, _ = cv2.findContours(light, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    mask = np.zeros_like(light)
+    if contours:
+        board = max(contours, key=cv2.contourArea)
+        if cv2.contourArea(board) >= .35 * gray.size:
+            cv2.drawContours(mask, [cv2.convexHull(board)], -1, 1, -1)
+    return cv2.erode(mask, np.ones((9,9),np.uint8)).astype(bool)
+
+
+def locate(scene, bank, excluded=(), *, preview=False):
     texture, gray = cv2.split(scene)
+    pad = 32 if preview else 0
+    if pad:
+        texture,gray = [cv2.copyMakeBorder(x,pad,pad,pad,pad,cv2.BORDER_REFLECT_101) for x in (texture,gray)]
+    support = board_support(gray)
+    if pad:
+        support[:pad,:]=support[-pad:,:]=False
+        support[:,:pad]=support[:,-pad:]=False
     result = {}
     for name, radius in RADII.items():
         source = knot_texture(texture) if name == "vinyl" else texture
@@ -58,7 +78,7 @@ def locate(scene, bank, excluded=()):
         r = radius // 2
         means = cv2.blur(gray, (7, 7))
         valid = cv2.erode(gray, (np.ones((9,9),np.uint8))) > 85
-        valid &= means > 128
+        valid &= (means > 128) & support
         if name == "vinyl":
             # Downweight isolated boundaries and low-texture knot centers.
             density = cv2.blur(source, (49, 49))[r:-r, r:-r]
@@ -70,10 +90,10 @@ def locate(scene, bank, excluded=()):
             scores = density / 12 + .15 * scores
         scores[~valid[r:-r, r:-r]] = -1
         for px, py in excluded:
-            cv2.circle(scores, (round(px / 2)-r, round(py / 2)-r), 25 + (16 if name == "paper" else 0), -1., -1)
+            cv2.circle(scores, (round(px / 2)+pad-r, round(py / 2)+pad-r), 25 + (16 if name == "paper" else 0), -1., -1)
         _, peak, _, (u, v) = cv2.minMaxLoc(scores)
         cv2.circle(scores, (u, v), radius // 2, -1, -1)
-        result[name] = dict(pixel=[2*u+radius, 2*v+radius], score=round(peak, 3),
+        result[name] = dict(pixel=[2*(u-pad)+radius, 2*(v-pad)+radius], score=round(peak, 3),
                             margin=round(peak-float(scores.max()), 3))
     return result
 
@@ -120,10 +140,10 @@ def _fit_rim(gray, pixel):
     return [x + shift[0], y + shift[1]]
 
 
-def review(first, second, bank, excluded=()):
+def review(first, second, bank, excluded=(), *, preview=False):
     if first.read_bytes() == second.read_bytes():
         raise ValueError("Need two distinct overhead captures")
-    pair = [locate(features(path), bank, excluded) for path in (first, second)]
+    pair = [locate(features(path), bank, excluded, preview=preview) for path in (first, second)]
     result = pair[-1]
     # A low-confidence match on the same object is not a second pickup.
     def credible(name):
@@ -134,7 +154,9 @@ def review(first, second, bank, excluded=()):
         stable = np.linalg.norm(np.subtract(item["pixel"], pair[0][name]["pixel"])) <= 5
         distinct = all(np.linalg.norm(np.subtract(item["pixel"], other["pixel"])) > 54
                        for frame in pair for key, other in frame.items() if key != name and credible(key))
-        confident = credible(name)
+        x,y = item["pixel"]
+        r = RADII[name]
+        confident = credible(name) and r <= x < 640-r and r <= y < 480-r
         item["status"] = "candidate" if stable and distinct and confident else "unconfirmed"
     return result
 

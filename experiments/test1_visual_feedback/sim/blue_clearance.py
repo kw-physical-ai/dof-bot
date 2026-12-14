@@ -22,3 +22,19 @@ def blue_interference(plan):
                 if len(band) and np.any(np.sum((band[:, :2] - axis[:2])**2, axis=1) <= 26**2):
                     return name
     return None
+
+
+def choose_blue(plan):
+    """Choose only a previously reviewed pose. Do not modify the input plan."""
+    first = blue_interference(plan)
+    if not first:
+        return plan, {}
+    blocked = {86: first}
+    if plan.get("blue_right"):
+        return None, {83: first}
+    alternate = dict(plan, blue_right=True)
+    second = blue_interference(alternate)
+    if second:
+        blocked[83] = second
+        return None, blocked
+    return alternate, blocked

@@ -248,6 +248,16 @@ class OfflineUpgradeTests(TestCase):
             self.assertTrue(row['requires_review'])
             self.assertIsNone(decision(e,-1,[],None))
 
+    def test_startup_reports_all_faults_without_motion(self):
+        from sort3 import startup_issues
+        faults = startup_issues("",1,"RuntimeError: Servo 3 angle unavailable",False)
+        self.assertEqual(len(faults),3)
+        self.assertIn("3번",faults[1])
+        self.assertFalse(startup_issues("0 : ov5647",1,"[90,150,0,0,90,30]",True))
+        for q in ("[]","[1,2,3,4,5,null]","", "null","true"):
+            self.assertTrue(startup_issues("0 : ov5647",1,q,True))
+        self.assertTrue(startup_issues("0 : ov5647",2,"[90,150,0,0,90,30]",True))
+
     def test_missing_pi_never_launches_motion(self):
         from unittest.mock import patch
         import os, subprocess, sys, types
@@ -266,3 +276,29 @@ class OfflineUpgradeTests(TestCase):
                 with self.assertRaisesRegex(SystemExit,'Pi 연결'):
                     sort3.main()
                 launch.assert_not_called()
+
+
+class PreviewTests(TestCase):
+    def test_blue_alternative(self):
+        from unittest.mock import patch
+        from sim.blue_clearance import choose_blue
+        original={"objects":{"plastic":[200,200]}}
+        for outcomes,expected in [([None],original),(["link",None],dict(original,blue_right=True)),(["link","link"],None)]:
+            with patch("sim.blue_clearance.blue_interference",side_effect=outcomes) as check:
+                selected,blocked=choose_blue(original)
+                self.assertEqual(selected,expected)
+                self.assertEqual(check.call_count,len(outcomes))
+                self.assertNotIn("blue_right",original)
+                if len(outcomes)>1:
+                    self.assertTrue(check.call_args.args[0]['blue_right'])
+
+    def test_off_board_texture_and_partial_scene(self):
+        from scene_pickups import board_support
+        import numpy as np
+        scene=np.zeros((240,320),np.float32)
+        scene[:,0:220]=185
+        scene[100:135,230:285]=210
+        mask=board_support(scene)
+        self.assertFalse(mask[112,252])
+        self.assertTrue(mask[112,152])
+        self.assertFalse(board_support(np.zeros_like(scene)).any())

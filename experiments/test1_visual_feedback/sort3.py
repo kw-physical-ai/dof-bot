@@ -452,7 +452,7 @@ def stop():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode",choices=("check","run","stop","wrist","alignment","replay"),nargs="?",default="check")
+    parser.add_argument("mode",choices=("check","run","stop","wrist","alignment","replay","preview"),nargs="?",default="check")
     mode = parser.parse_args().mode
     config = Path(os.environ["FIELD"])/"sort3-local.json"
     settings = json.loads(config.read_text())
@@ -463,6 +463,24 @@ def main():
         return
     with (Path(os.environ["FIELD"])/".sort3.lock").open("a") as lock:
         run_locked(mode,settings,lock)
+
+
+def startup_issues(camera, wrist_count, joint_read, stopped):
+    issues = []
+    if not camera:
+        issues.append("상부 카메라 미인식 (rpicam)")
+    if wrist_count != 1:
+        issues.append(f"손목 카메라 {wrist_count}대 감지 (Sonix 1대 필요)")
+    try:
+        q = json.loads(joint_read)
+    except (ValueError, TypeError):
+        q = None
+    if not isinstance(q,list) or len(q)!=6 or any(type(a) is not int for a in q):
+        m = re.search(r"Servo (\d+) angle unavailable", str(joint_read))
+        issues.append((m[1]+"번 관절부터 " if m else "관절 ")+"각도 조회 실패")
+    if not stopped:
+        issues.append("정지 표시 없음. 실행 중인 작업이 없는지 확인 후 ./Sort3.command stop")
+    return issues
 
 
 def run_locked(mode,settings,lock):
@@ -494,13 +512,30 @@ def run_locked(mode,settings,lock):
         remote("cd "+rel+" && sha256sum -c --quiet MANIFEST.sha256")
     except (sp.CalledProcessError, sp.TimeoutExpired) as exc:
         raise SystemExit("Pi 연결 또는 배포본 검증 실패. 모터 명령 없음. 오프라인 확인은 ./Sort3.command replay") from exc
-    t.cmd_check(None)
-    if t.runner_pid(cfg) or t.ssh(cfg, "test -f /tmp/test1_paper_live.stop && echo yes || echo no") != "yes":
-        sys.exit("Pi가 정지 상태가 아닙니다. 실행을 중단합니다.")
+    if t.runner_pid(cfg):
+        sys.exit("Pi에서 이미 작업 중입니다. 중복 실행을 중단합니다.")
+    stopped = t.ssh(cfg, "test -f /tmp/test1_paper_live.stop && echo yes || echo no") == "yes"
+    camera = remote("rpicam-hello --list-cameras 2>&1 | grep -m1 -E '^[0-9]+ *:' || true").decode().strip()
+    count = int(remote("find /dev/v4l/by-id -name '*Sonix*video-index0' 2>/dev/null | wc -l"))
+    reading = remote(t.pi_py(cfg,rel,"pi_tools.py read")+" 2>&1 || true").decode().strip()
+    issues = startup_issues(camera, count, reading, stopped)
+    print("상부",camera or "미인식","손목",count,"대","관절",reading if len(reading)<80 else "조회 실패")
+    if mode=="preview" or (issues and camera and stopped and mode in ("check","run")):
+        from preview73 import capture
+        if not stopped or not camera:
+            sys.exit("관찰하려면 Pi 정지 표시와 상부 카메라가 필요합니다.")
+        try:
+            capture(data,bundle,remote,jpeg,count)
+        except (OSError, sp.SubprocessError, ValueError, cv2.error) as exc:
+            sys.exit("관찰 실패. 모터 명령 없음. "+str(exc)+"\n"+"\n".join(issues))
+        if mode=="preview":
+            return
+    if issues:
+        sys.exit("사전 검사 중단. 모터 명령 없음.\n" + "\n".join(issues))
     if mode=="alignment":
         sys.path.extend(os.environ["PYTHONPATH"].split(os.pathsep))
         from board_alignment import inspect
-        joints=json.loads(t.ssh(cfg,t.pi_py(cfg,rel,"pi_tools.py read")))
+        joints=json.loads(reading)
         output=data/"alignment-check"
         result=inspect(settings,bundle,output,joints)
         print("정지 상태에서 촬영한 두 장의 기준점 변위(px)",result["offsets_px"])
@@ -523,6 +558,10 @@ def run_locked(mode,settings,lock):
         print("DOFBOT-73 | 종이 → 비닐 → 페트병 | 영상 확인 후 이송")
     print("두 카메라에서 세 물체와 색종이를 찾고 있습니다.", flush=True)
     proc = sp.run(["bash","host_cycle.sh","wrist" if mode=="wrist" else "batch"],env=env,stdout=sp.PIPE,text=True)
+    if proc.returncode and mode in ("check","run"):
+        from preview73 import capture
+        if not t.runner_pid(cfg) and t.ssh(cfg, "test -f /tmp/test1_paper_live.stop && echo yes || echo no")=="yes":
+            capture(data,bundle,remote,jpeg,count)
     if proc.returncode and "Arm not stopped in observation pose" in proc.stdout:
         sys.exit("시작 보류. 팔이 관찰 자세와 다릅니다. 집게와 본체 고정 상태, 작업판 정렬을 현장에서 확인하세요. 자동 복귀하지 않습니다.")
     print(proc.stdout,flush=True)
@@ -544,16 +583,22 @@ def run_locked(mode,settings,lock):
             sys.exit("기준점이 이동했거나 가려졌습니다. 본체, 카메라와 색종이 위치를 확인하세요. 모터를 시작하지 않습니다.")
     if mode != "wrist":
         sys.path.extend(os.environ["PYTHONPATH"].split(os.pathsep))
-        from sim.blue_clearance import blue_interference
+        from sim.blue_clearance import choose_blue
         from rule_sort import SORT_ORDER
         spec = json.loads(plan.read_text())
         order = spec["routes"][0]["order"]
         if order != list(SORT_ORDER):
             sys.exit("종이 → 비닐 → 플라스틱 전체 순서를 확인할 수 없어 시작을 보류합니다.")
         print("종이 → 비닐 → 플라스틱", spec["routes"][0]["distance_mm"], "mm")
-        link = blue_interference(spec)
-        if link:
-            sys.exit(f"파란색에 종이를 놓는 경로에서 {link}와 병이 겹칠 수 있어 시작을 보류합니다.")
+        selected, blocked = choose_blue(spec)
+        if selected is None:
+            sys.exit(f"파란색 하강 경로와 병의 간섭 예상 {blocked}. 모터 명령 없음.")
+        if selected != spec:
+            print("기본 86° 경로에 병이 있어 파란색 우측 83° 경로로 다시 검사합니다.")
+            plan.write_text(json.dumps(selected,indent=2))
+            sp.run([sys.executable,"host_preflight.py",settings["PI"],release,
+                    str(plan.parent),str(data/"night-scene.reviewed"),
+                    "--host-key-alias",settings["KEY_ALIAS"]],env=env,check=True)
     if mode=="check":
         print(f"{len(order)}종 사전 검사 통과. 모터 동작 없음.")
         return
